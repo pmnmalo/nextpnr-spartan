@@ -15,7 +15,8 @@ interface the [README](README.md) describes.
   under 1 s on the other seeds. The box now reaches the nearest rows where a general wire crosses (row 36): 2 iterations.
   The same design with router 2's margin widened by hand (router2/bbMargin/y 20) routed in 2.3 s. Placements that need
   no detour keep their boxes.
-- Tests: `tests/hole_xc6slx45.json`, that placement with `router2/maxIter` 5 in its settings, in the new
+- Tests: `tests/hole_xc6slx45.json`, that placement, and `tests/hole10_xc6slx45.json`, seed 10's (the same two nets, 92 s),
+  each with `router2/maxIter` 5 in its settings, in the new
   `tests/routes.txt` (placed designs, routed only, no warning), which 0.5.2 fails ("did not converge in 5 iterations");
   `ci/build-and-test.sh` and `ci/test-wasm.mjs` route them.
 
