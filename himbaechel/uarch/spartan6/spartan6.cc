@@ -39,6 +39,7 @@
 
 #include "himbaechel_helpers.h"
 #include "placer_heap.h"
+#include "crossings.h"
 #include "pack.h"
 #include "pads.h"
 
@@ -73,6 +74,7 @@ struct Spartan6Impl : HimbaechelAPI
     pool<IdString> restricted;                        // the nets kept off the general interconnect
     dict<std::tuple<int, int, int>, std::pair<NetInfo *, int>> rt_use;   // a route-through's site -> its net, its PIPs
     s6::Pads pads;
+    s6::Crossings crossings;   // where the general interconnect crosses (router 2's bounding boxes)
     bool packed = false;   // Yosys's netlist, packed here
 
     Spartan6Impl(const std::string &device) : device(device) {}
@@ -352,6 +354,13 @@ struct Spartan6Impl : HimbaechelAPI
                 restricted.insert(ni->name);
         }
         log_info("%d net(s) on the global network or dedicated paths only.\n", int(restricted.size()));
+        crossings.init(ctx, FLAG_GENERAL);
+    }
+
+    // an arc's box round a part of the die no general wire crosses (crossings.h: the XC6SLX45's hole)
+    BoundingBox getRouteBoundingBox(WireId src, WireId dst) const override
+    {
+        return crossings.widen(HimbaechelAPI::getRouteBoundingBox(src, dst));
     }
 
     std::tuple<int, int, int> rt_site(PipId pip) const

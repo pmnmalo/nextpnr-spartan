@@ -44,6 +44,18 @@ while read -r netlist device _; do
   if grep -q "^Warning:" "$log"; then echo "FAIL $netlist: warnings"; grep "^Warning:" "$log" | head -5; failed=1; continue; fi
   echo "ok   $netlist: routed on $device, no warning"
 done < "$uarch/tests/pads.txt"
+# placed designs routed only (tests/routes.txt): routed within the iterations their settings allow, no warning
+while read -r netlist device seed; do
+  [[ -z "$netlist" || "$netlist" == \#* ]] && continue
+  log="$build/${netlist%.json}.log"
+  if ! "$build/nextpnr-himbaechel" --device "$device" --json "$uarch/tests/$netlist" --write "$build/${netlist%.json}-routed.json" \
+       --freq 50 --seed "$seed" --no-place > "$log" 2>&1; then
+    echo "FAIL $netlist: nextpnr failed"; grep -E "ERROR" "$log" | head -5; failed=1; continue
+  fi
+  if ! grep -q "Program finished normally" "$log"; then echo "FAIL $netlist: not routed"; failed=1; continue; fi
+  if grep -q "^Warning:" "$log"; then echo "FAIL $netlist: warnings"; grep "^Warning:" "$log" | head -5; failed=1; continue; fi
+  echo "ok   $netlist: routed on $device, $(grep -E "Router2 time" "$log" | sed -E 's/.*time //'), no warning"
+done < "$uarch/tests/routes.txt"
 # a BSCAN_SPARTAN6 of Yosys's netlist on the BEL its attribute names (the site of its JTAG chain, which the chain needs:
 # Silinx's flow writes it, pmnmalo/Silinx#3766): packed, placed there, routed, no warning
 log="$build/pack_bscan-placed.log"
