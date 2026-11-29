@@ -10,6 +10,8 @@ set(SOURCES
     netlist.cc
     pads.h
     pads.cc
+    crossings.h
+    crossings.cc
 )
 
 add_nextpnr_himbaechel_microarchitecture(${uarch}

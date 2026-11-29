@@ -4,6 +4,21 @@ Each version is the fork's tag `spartan6-v<version>`, its GitHub release (the pa
 npm package. A version's changes are written here before it is tagged. Before 1.0.0 a minor version may change the
 interface the [README](README.md) describes.
 
+## 0.5.3
+
+- Router 2's bounding box of an arc goes round a part of the die that no general wire crosses (`crossings.cc`,
+  `getRouteBoundingBox`; pmnmalo/Silinx#6061). The XC6SLX45 has such a hole, the area of the LX45T's GTPs and PCIe
+  block: in its rows 0 to 35, no general wire crosses its columns 25 to 34, only the clock rows' HCLK wires. If an arc
+  from one side to the other kept a box in those rows, its only way across was a global clock line through a BUFH's
+  route-through, and two such arcs fought over it. On Silinx's 64-output shift register (seed 4: q<0> and q<1> on A2 and C4,
+  driven from X62Y19), 11 wires stayed overused for 42 iterations, each arc exploring 140 000 wires: 60 to 100 s, against
+  under 1 s on the other seeds. The box now reaches the nearest rows where a general wire crosses (row 36): 2 iterations.
+  The same design with router 2's margin widened by hand (router2/bbMargin/y 20) routed in 2.3 s. Placements that need
+  no detour keep their boxes.
+- Tests: `tests/hole_xc6slx45.json`, that placement with `router2/maxIter` 5 in its settings, in the new
+  `tests/routes.txt` (placed designs, routed only, no warning), which 0.5.2 fails ("did not converge in 5 iterations");
+  `ci/build-and-test.sh` and `ci/test-wasm.mjs` route them.
+
 ## 0.5.2
 
 - The packer puts no 5FF on a position whose multiplexed output (AMUX … DMUX) its logic needs: the carry's sum or carry

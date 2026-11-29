@@ -1,0 +1,7 @@
+# test netlist, device, seed: placed designs routed only (--no-place), with no warning; router 2's iterations bounded by
+# the netlist's own settings (router2/maxIter: more is an error).
+# hole: Silinx's 64-output shift register on the XC6SLX45 (pmnmalo/Silinx#6061, its test/s6-pad-paths-lib.mjs), seed 4's
+# placement: its last stage's slice at X62Y19, q<0> and q<1> on A2 and C4 (X5Y0), both nets across the die's hole
+# (crossings.h). In a box of rows 0 to 22 they fought for one global clock line through a BUFH, 11 wires overused for
+# 42 iterations (60 to 100 s); round the hole, 2 iterations. maxIter 5.
+hole_xc6slx45.json xc6slx45csg324-3 4
