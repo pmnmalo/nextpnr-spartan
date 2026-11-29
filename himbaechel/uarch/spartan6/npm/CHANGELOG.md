@@ -13,8 +13,10 @@ interface the [README](README.md) describes.
   route-through, and two such arcs fought over it. On Silinx's 64-output shift register (seed 4: q<0> and q<1> on A2 and C4,
   driven from X62Y19), 11 wires stayed overused for 42 iterations, each arc exploring 140 000 wires: 60 to 100 s, against
   under 1 s on the other seeds. The box now reaches the nearest rows where a general wire crosses (row 36): 2 iterations.
-  The same design with router 2's margin widened by hand (router2/bbMargin/y 20) routed in 2.3 s. Placements that need
-  no detour keep their boxes.
+  The same design with router 2's margin widened by hand (router2/bbMargin/y 20) routed in 2.3 s. A node crosses a
+  boundary only in a row (column) where it has tiles on both sides: a hole's edge joins stubs in other rows to a wire
+  past it. A box is not widened where router 2's margin already reaches a crossing: of 20 000 random boxes, none on
+  the XC6SLX16 changes, and on the XC6SLX45 only those across its two holes (X20 to X38 and X53 to X71, from row 2).
 - Tests: `tests/hole_xc6slx45.json`, that placement, and `tests/hole10_xc6slx45.json`, seed 10's (the same two nets, 92 s),
   each with `router2/maxIter` 5 in its settings, in the new
   `tests/routes.txt` (placed designs, routed only, no warning), which 0.5.2 fails ("did not converge in 5 iterations");

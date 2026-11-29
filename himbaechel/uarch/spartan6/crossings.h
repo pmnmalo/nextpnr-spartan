@@ -38,14 +38,14 @@ namespace s6 {
 
 struct Crossings
 {
-    int w = 0, h = 0;
+    int w = 0, h = 0, margin_x = 3, margin_y = 3;   // the grid; router 2's margins (bbMargin)
     std::vector<uint8_t> col;   // col[b * h + y]: a general wire crosses between columns b and b + 1 in row y
     std::vector<uint8_t> row;   // row[b * w + x]: between rows b and b + 1 in column x
     std::vector<int> sum;       // the tiles a general wire is in, summed: sum[(y + 1) * (w + 1) + x + 1] over [0, x] x [0, y]
     // general: a PIP's flag of the general interconnect (gen/s6_gen.py's FLAG_GENERAL)
     void init(Context *ctx, uint32_t general);
     // bb (an arc's tiles) widened where a column (a row) between its sides, each with general wires in it, has none
-    // crossing it inside bb: to the nearest rows (columns) where one does
+    // crossing it inside bb nor within router 2's margin of it: to the nearest rows (columns) where one does
     BoundingBox widen(BoundingBox bb) const;
 
   private:
