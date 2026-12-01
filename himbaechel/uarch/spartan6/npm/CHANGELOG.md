@@ -4,6 +4,16 @@ Each version is the fork's tag `spartan6-v<version>`, its GitHub release (the pa
 npm package. A version's changes are written here before it is tagged. Before 1.0.0 a minor version may change the
 interface the [README](README.md) describes.
 
+## 0.5.4
+
+- The chip databases are built from Silinx's main at da1fcdc5 (`SILINX_REF`, was b47c9ca0, pmnmalo/Silinx#3349). Silinx's
+  bit database now knows every PIP of the XC6SLX45's 32 switch boxes beside the die's hole (INT_TERM, INT_TERM_BRK: their
+  `INT_TERM_LOGICIN_Bk`, `INT_TERM_LOGICOUTk`, `INT_TERM_CLKk` and `INT_TERM_SRk` wires are the INT switch box's), checked
+  byte for byte against ISE's bitgen (pmnmalo/Silinx#6198). The XC6SLX45's chip database leaves out 84 035 PIPs instead
+  of 156 227: 2256 more in each of those tiles may be routed, so the slices next to the hole take inputs from and drive
+  the general interconnect through them. The new pin also brings Silinx's device graphs, bit database and delay model as
+  they are on that commit.
+
 ## 0.5.3
 
 - Router 2's bounding box of an arc goes round a part of the die that no general wire crosses (`crossings.cc`,
