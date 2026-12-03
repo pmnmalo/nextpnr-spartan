@@ -4,12 +4,15 @@ Each version is the fork's tag `xc7-v<version>`, its GitHub release (the package
 package. A version's changes are written here before it is tagged. Before 1.0.0 a minor version may change the interface
 the [README](README.md) describes.
 
-## Unreleased
+## 0.6.0
+
+The Spartan-7 (pmnmalo/Silinx#6842): the chip database of the xc7s50, for the Arty S7-50 and RealDigital's Boolean Board
+and Urbana.
 
 - The Spartan-7 (pmnmalo/Silinx#6842): the chip database of the xc7s50 (Project X-Ray's `spartan7`), `deviceOf` of its
-  parts (`xc7s50csga324-1` -> `xc7s50`; nextpnr's `--device` takes an `xc7s` part), for the Arty S7-50 and RealDigital's Boolean Board and Urbana. The native CI
-  places and routes blinky on the xc7s50csga324-1 (the Boolean Board's pins) through Project X-Ray's `fasm2frames` and
-  a `.bit` read back. The timing is the Artix-7's fit (the same fabric).
+  parts (`xc7s50csga324-1` -> `xc7s50`; nextpnr's `--device` takes an `xc7s` part), for the Arty S7-50 and RealDigital's
+  Boolean Board and Urbana. The native CI places and routes blinky on the xc7s50csga324-1 (the Boolean Board's pins)
+  through Project X-Ray's `fasm2frames` and a `.bit` read back. The timing is the Artix-7's fit (the same fabric).
 
 ## 0.5.0
 
