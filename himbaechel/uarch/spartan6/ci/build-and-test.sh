@@ -10,14 +10,14 @@ uarch=$(cd "$(dirname "$0")/.." && pwd)
 data="$build/silinx-data"
 mkdir -p "$data"
 research="$silinx/packages/silinx-fpga/research/nextpnr-s6"
-for dev in xc6slx16 xc6slx45; do
+for dev in xc6slx9 xc6slx16 xc6slx45; do
   node "$research/export-unknown-pips.mjs" ${dev}csg324-3 "$data/unknown-pips-$dev.json"
   node "$research/export-timing.mjs" ${dev}csg324-3 "$data/timing-$dev.json"
 done
 cmake -S . -B "$build" -DARCH=himbaechel -DHIMBAECHEL_UARCH=spartan6 -DBUILD_PYTHON=OFF -DBUILD_GUI=OFF \
   -DCMAKE_BUILD_TYPE=Release -DSILINX_DEVICES="$silinx/packages/silinx-fpga/devices" \
   -DSILINX_UNKNOWN_PIPS="$(cd "$data" && pwd)" -DSILINX_TIMING="$(cd "$data" && pwd)" \
-  -DHIMBAECHEL_SPARTAN6_DEVICES="xc6slx16:csg324;xc6slx45:csg324" > "$build/configure.log" 2>&1 || { tail -30 "$build/configure.log"; exit 1; }
+  -DHIMBAECHEL_SPARTAN6_DEVICES="xc6slx9:csg324;xc6slx16:csg324;xc6slx45:csg324" > "$build/configure.log" 2>&1 || { tail -30 "$build/configure.log"; exit 1; }
 cmake --build "$build" -j "$(nproc 2>/dev/null || sysctl -n hw.ncpu)" > "$build/build.log" 2>&1 || { grep -E "error|Error" -A3 "$build/build.log" | head -40; exit 1; }
 failed=0
 while read -r netlist seed floor _native extra; do

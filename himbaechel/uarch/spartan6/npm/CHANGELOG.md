@@ -4,6 +4,17 @@ Each version is the fork's tag `spartan6-v<version>`, its GitHub release (the pa
 npm package. A version's changes are written here before it is tagged. Before 1.0.0 a minor version may change the
 interface the [README](README.md) describes.
 
+## 0.6.0
+
+- The XC6SLX9's chip database (`chipdb-xc6slx9`, the Numato Mimas V2's part; pmnmalo/Silinx#7066): its device graph
+  (`xc6slx9csg324-3.json.gz`), its unknown PIPs and its delay model from Silinx's main at 6c4ac55d (`SILINX_REF`, was
+  da1fcdc5), which has the XC6SLX9's description and bit databases measured with ISE. It leaves out 42 069 of its
+  3 936 897 PIPs. `devices` names it; `--device xc6slx9csg324-3` (and `-2`, still timed by the -3 grade's delay model
+  until Silinx has the -2 grade's) loads it. The new pin also brings Silinx's device graphs, bit database and delay model
+  as they are on that commit for the other two parts.
+- Tests: `tests/pnr_traffic_xc6slx9.json` (`tests/pads.txt`), Silinx's traffic example on the Mimas V2's pads: packed,
+  placed and routed with no warning, natively and in WebAssembly.
+
 ## 0.5.4
 
 - The chip databases are built from Silinx's main at da1fcdc5 (`SILINX_REF`, was b47c9ca0, pmnmalo/Silinx#3349). Silinx's
