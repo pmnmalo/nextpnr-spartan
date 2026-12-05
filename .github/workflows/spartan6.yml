@@ -15,7 +15,7 @@ on:
 env:
   # Silinx's commit whose device graphs, bit database and delay model the chip database is built from (with the PIPs it
   # holds out of its own flow until this chip database has them, its bitdb/s6/s6-pips-held.json: pmnmalo/Silinx#3349)
-  SILINX_REF: 3e74ae68a3de2cf44230c37797594aee296859c0
+  SILINX_REF: abcec7e90ab37b50062ea1abdc66503e960fead9
 
 jobs:
   build-and-test:

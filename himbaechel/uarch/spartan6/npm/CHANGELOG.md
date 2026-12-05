@@ -10,7 +10,7 @@ interface the [README](README.md) describes.
   the generator's `--package` adds another description of the same die's bonded pads at their sites
   (`xc6slx9tqg144-3.json.gz`, its 102 pads; a description of another die refused), and `HIMBAECHEL_SPARTAN6_DEVICES`
   takes `device:package+package` (`xc6slx9:csg324+tqg144`). `--device xc6slx9tqg144-3` (or `-2`) loads it. `SILINX_REF`
-  moves to Silinx's commit with the TQG144's description and the switches its ISE routings use that no database had
+  moves to Silinx's main at abcec7e9 (pmnmalo/Silinx#7378 merged, was 6c4ac55d), with the TQG144's description and the switches its ISE routings use that no database had
   (`bitdb/s6/s6-pips-flow.json`: the clock's global line 7, the left terminators', the I/O logic's), which are no longer
   left out.
 - Tests: `tests/pnr_traffic_xc6slx9tqg144.json` (`tests/pads.txt`), Silinx's traffic example on the EDGE's pads (its
