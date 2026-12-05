@@ -10,9 +10,9 @@
 # u_knight.mode, from the pad of X27Y72's IBUF0, fits in one of router2's partitions but its route leaves it; the
 # single-threaded build (this WebAssembly one) gave it up as unroutable (Silinx #2800). bscan: blinky with Silinx's
 # logic analyzer, its BSCAN placed by nextpnr on one of the four BSCAN sites, its pads and global buffer fixed (Silinx #3766).
-blinky.json 1 156 184.67
+blinky.json 1 156 169.52
 blinky_placed.json 1 146 171.67 --no-place
 stopwatch.json 1 86 101.21
 stopwatch_free.json 1 82 98.87
-blinky_pad_routed.json 1 152 176.99 --no-place
+blinky_pad_routed.json 1 127 177.90 --no-place
 bscan.json 1 154 179.86

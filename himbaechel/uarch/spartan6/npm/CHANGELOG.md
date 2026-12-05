@@ -14,7 +14,10 @@ interface the [README](README.md) describes.
   (`bitdb/s6/s6-pips-flow.json`: the clock's global line 7, the left terminators', the I/O logic's), which are no longer
   left out.
 - Tests: `tests/pnr_traffic_xc6slx9tqg144.json` (`tests/pads.txt`), Silinx's traffic example on the EDGE's pads (its
-  clock on P84): packed, placed and routed with no warning, natively and in WebAssembly.
+  clock on P84): packed, placed and routed with no warning, natively and in WebAssembly. The new pin's switches leave out
+  603 fewer PIPs of the XC6SLX16 (48 931, was 49 534), which the XC6SLX16's tests route through: blinky 169.52 MHz in
+  WebAssembly (was 184.67), blinky_pad_routed (its placement fixed) 177.90 (was 176.99), natively 149.03, its floor
+  15 % below it, 127 MHz (was 152).
 
 ## 0.6.0
 
