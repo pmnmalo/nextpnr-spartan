@@ -28,7 +28,7 @@ if (NOT SILINX_DEVICES)
     message(FATAL_ERROR "Set SILINX_DEVICES to Silinx's packages/silinx-fpga/devices directory")
 endif()
 
-set(ALL_HIMBAECHEL_SPARTAN6_DEVICES xc6slx16:csg324 xc6slx45:csg324)
+set(ALL_HIMBAECHEL_SPARTAN6_DEVICES xc6slx9:csg324 xc6slx16:csg324 xc6slx45:csg324)
 set(HIMBAECHEL_SPARTAN6_DEVICES xc6slx16:csg324 CACHE STRING
     "Include support for these Spartan-6 devices (available: ${ALL_HIMBAECHEL_SPARTAN6_DEVICES})")
 message(STATUS "Enabled Himbaechel-Spartan6 devices: ${HIMBAECHEL_SPARTAN6_DEVICES}")

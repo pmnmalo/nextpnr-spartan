@@ -13,3 +13,6 @@ pad_outer_xc6slx16.json xc6slx16csg324-3
 pad_outer_xc6slx45.json xc6slx45csg324-3
 pad_in_xc6slx16.json xc6slx16csg324-3
 pad_in_xc6slx45.json xc6slx45csg324-3
+# The XC6SLX9 (the Numato Mimas V2's part, pmnmalo/Silinx#7066): Silinx's traffic example (Yosys's netlist, as
+# pack_traffic.json) on the Mimas V2's pads, packed, placed and routed with no warning
+pnr_traffic_xc6slx9.json xc6slx9csg324-3

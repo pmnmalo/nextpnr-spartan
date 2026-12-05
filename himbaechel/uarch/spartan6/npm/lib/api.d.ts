@@ -46,7 +46,7 @@ export const commands: {
 
 export const version: string;
 
-/** The devices whose chip databases the package has (xc6slx16, xc6slx45). */
+/** The devices whose chip databases the package has (xc6slx9, xc6slx16, xc6slx45). */
 export const devices: string[];
 
 /** The device of a part name (xc6slx16csg324-3 -> xc6slx16); throws for a device without a chip database. */
