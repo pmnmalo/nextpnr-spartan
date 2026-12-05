@@ -62,6 +62,9 @@ def main():
     ap.add_argument("bba")
     ap.add_argument("--unknown-pips")
     ap.add_argument("--timing")
+    # the die's other packages: another description of the same die, its I/O sites named by that package's pins
+    # (pmnmalo/Silinx#7364: the XC6SLX9's TQG144, the EDGE Spartan 6's)
+    ap.add_argument("--package", action="append", default=[])
     args = ap.parse_args()
     timing = None
     if args.timing:
@@ -133,6 +136,16 @@ def main():
         for s, (sname, bonded) in enumerate(sites):
             if dev.templates[t][3][s][0] in ("IOBM", "IOBS") and bonded == 1:
                 pkg.create_pad(sname, f"X{c}Y{r}", f"S{s}_IOB", "", 0)
+    # each other package's bonded pads, at the same sites (its tiles the same, one by one: the same die)
+    for other in args.package:
+        od = Device(other)
+        if len(od.tiles) != len(dev.tiles) or any(a[1:4] != b[1:4] or len(a[4]) != len(b[4]) for a, b in zip(od.tiles, dev.tiles)):
+            sys.exit(f"{other}: not the die of {args.device}")
+        opkg = ch.create_package(re.match(r"xc6slx\d+(\w+?)-", od.part).group(1).upper())
+        for name, r, c, t, sites in od.tiles:
+            for s, (sname, bonded) in enumerate(sites):
+                if od.templates[t][3][s][0] in ("IOBM", "IOBS") and bonded == 1:
+                    opkg.create_pad(sname, f"X{c}Y{r}", f"S{s}_IOB", "", 0)
     for n, ids in enumerate(dev.nodes):
         ch.add_node([NodeWire(dev.tiles[k][2], dev.tiles[k][1], wn) for k, wn in map(dev.wire_at, ids)],
                     timing_class=f"N_{timing['node'][n]}" if nodal else "")

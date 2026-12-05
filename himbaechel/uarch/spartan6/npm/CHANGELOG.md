@@ -4,6 +4,18 @@ Each version is the fork's tag `spartan6-v<version>`, its GitHub release (the pa
 npm package. A version's changes are written here before it is tagged. Before 1.0.0 a minor version may change the
 interface the [README](README.md) describes.
 
+## 0.7.0
+
+- The XC6SLX9's TQG144 package (the EDGE Spartan 6's part; pmnmalo/Silinx#7364), in `chipdb-xc6slx9` beside its CSG324:
+  the generator's `--package` adds another description of the same die's bonded pads at their sites
+  (`xc6slx9tqg144-3.json.gz`, its 102 pads; a description of another die refused), and `HIMBAECHEL_SPARTAN6_DEVICES`
+  takes `device:package+package` (`xc6slx9:csg324+tqg144`). `--device xc6slx9tqg144-3` (or `-2`) loads it. `SILINX_REF`
+  moves to Silinx's commit with the TQG144's description and the switches its ISE routings use that no database had
+  (`bitdb/s6/s6-pips-flow.json`: the clock's global line 7, the left terminators', the I/O logic's), which are no longer
+  left out.
+- Tests: `tests/pnr_traffic_xc6slx9tqg144.json` (`tests/pads.txt`), Silinx's traffic example on the EDGE's pads (its
+  clock on P84): packed, placed and routed with no warning, natively and in WebAssembly.
+
 ## 0.6.0
 
 - The XC6SLX9's chip database (`chipdb-xc6slx9`, the Numato Mimas V2's part; pmnmalo/Silinx#7066): its device graph

@@ -28,7 +28,8 @@ if (NOT SILINX_DEVICES)
     message(FATAL_ERROR "Set SILINX_DEVICES to Silinx's packages/silinx-fpga/devices directory")
 endif()
 
-set(ALL_HIMBAECHEL_SPARTAN6_DEVICES xc6slx9:csg324 xc6slx16:csg324 xc6slx45:csg324)
+# (device:package[+package…]: the first package's description the die's, the others' their pads, pmnmalo/Silinx#7364)
+set(ALL_HIMBAECHEL_SPARTAN6_DEVICES xc6slx9:csg324+tqg144 xc6slx16:csg324 xc6slx45:csg324)
 set(HIMBAECHEL_SPARTAN6_DEVICES xc6slx16:csg324 CACHE STRING
     "Include support for these Spartan-6 devices (available: ${ALL_HIMBAECHEL_SPARTAN6_DEVICES})")
 message(STATUS "Enabled Himbaechel-Spartan6 devices: ${HIMBAECHEL_SPARTAN6_DEVICES}")
@@ -39,7 +40,16 @@ foreach (entry ${HIMBAECHEL_SPARTAN6_DEVICES})
     endif()
     string(REPLACE ":" ";" parts ${entry})
     list(GET parts 0 device)
-    list(GET parts 1 package)
+    list(GET parts 1 packages)
+    string(REPLACE "+" ";" packages ${packages})
+    list(GET packages 0 package)
+    list(REMOVE_AT packages 0)
+    set(other_packages "")
+    set(other_inputs "")
+    foreach (p ${packages})
+        list(APPEND other_packages --package ${SILINX_DEVICES}/${device}${p}-3.json.gz)
+        list(APPEND other_inputs ${SILINX_DEVICES}/${device}${p}-3.json.gz)
+    endforeach()
 
     add_bba_produce_command(
         TARGET  nextpnr-himbaechel-spartan6-bba
@@ -49,12 +59,14 @@ foreach (entry ${HIMBAECHEL_SPARTAN6_DEVICES})
             ${CMAKE_CURRENT_BINARY_DIR}/chipdb-${device}.bba.new
             $<$<BOOL:${SILINX_UNKNOWN_PIPS}>:--unknown-pips> $<$<BOOL:${SILINX_UNKNOWN_PIPS}>:${SILINX_UNKNOWN_PIPS}/unknown-pips-${device}.json>
             $<$<BOOL:${SILINX_TIMING}>:--timing> $<$<BOOL:${SILINX_TIMING}>:${SILINX_TIMING}/timing-${device}.json>
+            ${other_packages}
         OUTPUT
             ${CMAKE_CURRENT_BINARY_DIR}/chipdb-${device}.bba
         INPUTS
             ${CMAKE_CURRENT_SOURCE_DIR}/gen/s6_gen.py
             ${CMAKE_CURRENT_SOURCE_DIR}/constids.inc
             ${SILINX_DEVICES}/${device}${package}-3.json.gz
+            ${other_inputs}
     )
 
     add_bba_compile_command(

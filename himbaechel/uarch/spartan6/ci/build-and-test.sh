@@ -17,7 +17,7 @@ done
 cmake -S . -B "$build" -DARCH=himbaechel -DHIMBAECHEL_UARCH=spartan6 -DBUILD_PYTHON=OFF -DBUILD_GUI=OFF \
   -DCMAKE_BUILD_TYPE=Release -DSILINX_DEVICES="$silinx/packages/silinx-fpga/devices" \
   -DSILINX_UNKNOWN_PIPS="$(cd "$data" && pwd)" -DSILINX_TIMING="$(cd "$data" && pwd)" \
-  -DHIMBAECHEL_SPARTAN6_DEVICES="xc6slx9:csg324;xc6slx16:csg324;xc6slx45:csg324" > "$build/configure.log" 2>&1 || { tail -30 "$build/configure.log"; exit 1; }
+  -DHIMBAECHEL_SPARTAN6_DEVICES="xc6slx9:csg324+tqg144;xc6slx16:csg324;xc6slx45:csg324" > "$build/configure.log" 2>&1 || { tail -30 "$build/configure.log"; exit 1; }
 cmake --build "$build" -j "$(nproc 2>/dev/null || sysctl -n hw.ncpu)" > "$build/build.log" 2>&1 || { grep -E "error|Error" -A3 "$build/build.log" | head -40; exit 1; }
 failed=0
 while read -r netlist seed floor _native extra; do
