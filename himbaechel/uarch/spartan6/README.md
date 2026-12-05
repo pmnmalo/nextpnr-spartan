@@ -89,7 +89,12 @@ line, warnings and errors exactly those listed): Yosys netlists of Silinx's exam
 kind of cell the packer takes), and the pads' rules. It also routes, on their devices, the netlists of `tests/pads.txt`
 (no warning): a port LOC'd on a pad whose path goes through a PIP Silinx keeps out of its own flow until this chip
 database has it (its `bitdb/s6/s6-pips-held.json`, which `export-unknown-pips.mjs` counts as known: pmnmalo/Silinx#3349),
-and Silinx's traffic example on the XC6SLX9's (the Numato Mimas V2's) pads (pmnmalo/Silinx#7066).
+and Silinx's traffic example on the XC6SLX9's pads in each of its packages: the CSG324 (the Numato Mimas V2's,
+pmnmalo/Silinx#7066) and the TQG144 (the EDGE Spartan 6's, pmnmalo/Silinx#7364).
+
+A device's chip database may hold several packages of its die (`HIMBAECHEL_SPARTAN6_DEVICES`'s `device:package+package`,
+the generator's `--package`): the first package's description gives the die, each other one its bonded pads at the
+same sites (its tiles checked the same, one by one); `--device <device><package>-<speed>` picks the package.
 `ci/test-wasm.mjs` runs them all in the WebAssembly build.
 
 ## Build

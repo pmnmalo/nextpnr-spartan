@@ -9,7 +9,8 @@ root=$(pwd)
 silinx=$(cd "$1" && pwd)
 work=$(mkdir -p "${2:-wasm-build}" && cd "${2:-wasm-build}" && pwd)
 uarch="$root/himbaechel/uarch/spartan6"
-devices="xc6slx9:csg324 xc6slx16:csg324 xc6slx45:csg324"
+# (device:package[+package…]: the first package's description the die's, the others' their pads, pmnmalo/Silinx#7364)
+devices="xc6slx9:csg324+tqg144 xc6slx16:csg324 xc6slx45:csg324"
 cd "$work"
 
 # the WASI SDK 34: C++ exceptions as WebAssembly exceptions (nextpnr needs them since it dropped its WASI workarounds,
@@ -76,7 +77,7 @@ mkdir -p silinx-data
 research="$silinx/packages/silinx-fpga/research/nextpnr-s6"
 cmake_devices=""
 for d in $devices; do
-  part="${d%%:*}${d##*:}-3"
+  pkgs="${d##*:}"; part="${d%%:*}${pkgs%%+*}-3"
   node "$research/export-unknown-pips.mjs" "$part" "silinx-data/unknown-pips-${d%%:*}.json"
   node "$research/export-timing.mjs" "$part" "silinx-data/timing-${d%%:*}.json"
   cmake_devices="${cmake_devices:+$cmake_devices;}$d"
