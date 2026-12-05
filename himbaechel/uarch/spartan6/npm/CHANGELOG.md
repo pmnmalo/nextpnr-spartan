@@ -11,7 +11,10 @@ interface the [README](README.md) describes.
   da1fcdc5), which has the XC6SLX9's description and bit databases measured with ISE. It leaves out 42 069 of its
   3 936 897 PIPs. `devices` names it; `--device xc6slx9csg324-3` (and `-2`, still timed by the -3 grade's delay model
   until Silinx has the -2 grade's) loads it. The new pin also brings Silinx's device graphs, bit database and delay model
-  as they are on that commit for the other two parts.
+  as they are on that commit for the other two parts: the PIPs Silinx measured for the XC6SLX9 that every part shares
+  (the right I/O tiles' ILOGIC2 clock, a right HCLK row's GCLK12: its `bitdb/s6/s6-pips-flow.json`) are no longer left
+  out, 317 more on the XC6SLX16 (49 534 left out, was 49 851). `tests/blinky_pad_routed.json`, whose placement is
+  fixed, is routed through them: 176.99 MHz in WebAssembly (was 178.57).
 - Tests: `tests/pnr_traffic_xc6slx9.json` (`tests/pads.txt`), Silinx's traffic example on the Mimas V2's pads: packed,
   placed and routed with no warning, natively and in WebAssembly.
 

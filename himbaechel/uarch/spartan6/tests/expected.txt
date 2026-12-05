@@ -14,5 +14,5 @@ blinky.json 1 156 184.67
 blinky_placed.json 1 146 171.67 --no-place
 stopwatch.json 1 86 101.21
 stopwatch_free.json 1 82 98.87
-blinky_pad_routed.json 1 152 178.57 --no-place
+blinky_pad_routed.json 1 152 176.99 --no-place
 bscan.json 1 154 179.86
