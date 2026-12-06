@@ -181,6 +181,9 @@ struct XilinxImpl : HimbaechelAPI
 
     // Improved delay predictions where sites are located far from their associated interconnect
     dict<WireId, Loc> source_locs, sink_locs;
+    // the placer's and the router's delay estimates scaled as the chip database's speed grade (pmnmalo/Silinx#7111): 1
+    // for the -1 (their tables are the -1's delays), gen/timing_fit.py's SPEED_GRADE_2_SCALE for the -2
+    double speed_scale = 1.0;
     bool is_general_routing(WireId wire) const;
     void find_source_sink_locs();
 
