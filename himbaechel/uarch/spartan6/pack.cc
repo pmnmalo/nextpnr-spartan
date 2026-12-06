@@ -295,8 +295,10 @@ struct SlicePacker
         int p = half == 0 ? 0 : 2, q = p + 1;
         S(si).f7[half] = {Mux::CELL, f7};
         put(f7, si);
-        place_lut(si, p, cell(f7).pin("I0", 0));
-        place_lut(si, q, cell(f7).pin("I1", 0));
+        // ISE's map's order (pmnmalo/Silinx#7491): the MUXF7's I1, select 1, on the lower LUT (A or C), its I0 on the
+        // upper (B or D), as ISE puts a RAM128X1S's halves
+        place_lut(si, p, cell(f7).pin("I1", 0));
+        place_lut(si, q, cell(f7).pin("I0", 0));
         int sel = cell(f7).pin("S", 0);
         if (sel > 1)
             S(si).pos[p].x = sel;
@@ -312,8 +314,9 @@ struct SlicePacker
             int si = slice('L');
             S(si).f8 = {Mux::CELL, ci};
             put(ci, si);
-            place_f7(si, 0, a);
-            place_f7(si, 1, b);
+            // the MUXF8's I1 on F7AMUX, its I0 on F7BMUX (ISE's map, a RAM256X1S's halves; pmnmalo/Silinx#7491)
+            place_f7(si, 0, b);
+            place_f7(si, 1, a);
             int sel = cell(ci).pin("S", 0);
             if (sel > 1)
                 S(si).pos[1].x = sel;
