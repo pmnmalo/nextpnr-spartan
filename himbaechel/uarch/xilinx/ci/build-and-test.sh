@@ -129,6 +129,24 @@ else
     else echo "ok   $sline, .bit $(wc -c < "$out.bit" | tr -d ' ') B read back identical"; fi
   else echo "ok   $sline"; fi
 fi
+# the -2 (pmnmalo/Silinx#7111): the same blinky on the xc7s50csga324-2 (RealDigital's Urbana; the Boolean Board's pins, the
+# same package), routed, no warning, timed with the chip database's "2": its maximum frequency at least 1.1 times the
+# -1's above (the delays 1/1.168 of the -1's; the placement may differ)
+s1fmax=${fmax:-0}
+out="$build/blinky-spartan7-2"
+gunzip -c "$uarch/tests/blinky.json.gz" > "$out.json"
+if ! "$build/nextpnr-himbaechel-xilinx" --device xc7s50csga324-2 --chipdb "$build/share/himbaechel/xilinx/chipdb-xc7s50.bin" \
+     --json "$out.json" -o xdc="$uarch/tests/blinky-boolean.xdc" --router router1 --seed 1 > "$out.log" 2>&1; then
+  echo "FAIL blinky-spartan7-2: nextpnr failed"; grep -E "ERROR" "$out.log" | head -5; failed=1
+else
+  fmax=$(grep -E "Max frequency for clock" "$out.log" | tail -1 | sed -E 's/.*: ([0-9.]+) MHz.*/\1/')
+  warnings=$(grep -c '^Warning' "$out.log" || true)
+  s2line="blinky-spartan7-2: xc7s50csga324-2, $fmax MHz (the -1's $s1fmax), $warnings warnings"
+  if ! grep -q "Program finished normally" "$out.log"; then echo "FAIL blinky-spartan7-2: not routed"; failed=1
+  elif [[ "$warnings" != 0 ]]; then echo "FAIL $s2line"; grep '^Warning' "$out.log" | sort | uniq -c | head -5; failed=1
+  elif awk -v f="$fmax" -v m="$s1fmax" 'BEGIN { exit !(f < 1.1 * m) }'; then echo "FAIL $s2line: not 1.1 times the -1's"; failed=1
+  else echo "ok   $s2line"; fi
+fi
 # a hold check on the xc7z020 (pmnmalo/Silinx#4878): stopwatch on the Zybo Z7-20 (seed 1), whose debouncer's registers
 # straddle a clock region's edge: the clock's tree balanced, no hold violation, no warning but the 125 MHz it misses
 # (pmnmalo/Silinx#4877)
