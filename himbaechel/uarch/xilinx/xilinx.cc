@@ -91,7 +91,9 @@ void XilinxImpl::init_database(Arch *arch)
     // the speed grade (pmnmalo/Silinx#7111): the chip database's "2" for a -2, -2L or -3 (the -3 timed as the -2), its DEFAULT
     // (the -1's) for a -1 or -1L
     std::string speed = match[3].str();
-    arch->set_speed_grade((speed[0] == '2' || speed[0] == '3') ? "2" : "DEFAULT");
+    bool grade2 = speed[0] == '2' || speed[0] == '3';
+    arch->set_speed_grade(grade2 ? "2" : "DEFAULT");
+    speed_scale = grade2 ? 1 / 1.168 : 1.0; // (gen/timing_fit.py's SPEED_GRADE_2_SCALE)
 }
 
 void XilinxImpl::init(Context *ctx)
@@ -813,8 +815,8 @@ delay_t XilinxImpl::estimateDelay(WireId src, WireId dst) const
 
     // TODO: improve sophistication here based on old nextpnr-xilinx code
     int dist_x = std::abs(dx - sx), dist_y = std::abs(dy - sy);
-    return 500 + 12 * (2 * std::max(dist_y - 6, 0) + 4 * std::min(dist_y, 6) + std::max(dist_x - 12, 0) +
-                       2 * std::min(dist_x, 12));
+    return delay_t(speed_scale * (500 + 12 * (2 * std::max(dist_y - 6, 0) + 4 * std::min(dist_y, 6) + std::max(dist_x - 12, 0) +
+                                              2 * std::min(dist_x, 12))));
 }
 
 // A clock pin inverted on its cell (IS_<pin>_INVERTED: pack_inverters' folding of an INV, a block RAM's clock on its
@@ -867,7 +869,7 @@ delay_t XilinxImpl::predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel,
         return 0;
     int dist_x = std::abs(dx - sx), dist_y = std::abs(dy - sy);
     int cx = std::min(dist_x, PLACE_DELAY_N - 1), cy = std::min(dist_y, PLACE_DELAY_N - 1);
-    return PLACE_DELAY[cy][cx] + (104 * (dist_x - cx) + 206 * (dist_y - cy)) / 10;
+    return delay_t(speed_scale * (PLACE_DELAY[cy][cx] + (104 * (dist_x - cx) + 206 * (dist_y - cy)) / 10));
 }
 
 BoundingBox XilinxImpl::getRouteBoundingBox(WireId src, WireId dst) const

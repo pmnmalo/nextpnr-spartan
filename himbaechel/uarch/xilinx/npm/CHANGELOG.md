@@ -11,7 +11,9 @@ the [README](README.md) describes.
   examples, on the xc7s50csga324-1 and -2 (RealDigital's Boolean Board and Urbana), 1.168 times the -1's Fmax on the
   geometric mean. `--device` chooses it for a -2, -2L or -3 part (the -3 timed as the -2), DEFAULT (the -1's) for the
   others. Before, every part was timed as a -1: the Urbana's estimates 0.64-0.75 of Vivado's, the Boolean's 0.75-0.93.
-  The native CI places and routes blinky on the xc7s50csga324-2: at least 1.1 times the -1's frequency.
+  The placer's and the router's delay estimates (`predictDelay`, `estimateDelay`, the -1's delays) scaled with it. The
+  native CI places and routes blinky on the xc7s50csga324-2: its critical path's clock-to-out the -2's, 0.31 ns (0.36 on
+  the -1), its frequency above the -1's.
 
 ## 0.6.0
 
