@@ -11,6 +11,12 @@
 
 import re
 
+# The -2's delays (pmnmalo/Silinx#7111): the -1's times this. Vivado 2025.2 implemented the same netlists of Silinx's
+# eleven clocked examples on the xc7s50csga324-1 (RealDigital's Boolean Board) and the xc7s50csga324-2 (its Urbana): the
+# -2's Fmax 1.002x to 1.309x the -1's, 1.168x on the geometric mean (Silinx's test/xc7-vivado-comparison.json, `netlist`).
+# The -3 (no part of Silinx's boards) is timed as the -2.
+SPEED_GRADE_2_SCALE = 1 / 1.168
+
 # ---- the routing: a node's delay by its wire class (ps) ----
 
 # Vivado's class of a node, by its wire's name (Silinx's scripts/xc7-timing-parse.mjs wireClass)
