@@ -4,6 +4,14 @@ Each version is the fork's tag `spartan6-v<version>`, its GitHub release (the pa
 npm package. A version's changes are written here before it is tagged. Before 1.0.0 a minor version may change the
 interface the [README](README.md) describes.
 
+## 0.7.1
+
+- A MUXF7's and a MUXF8's inputs on the LUTs ISE's map puts them on (pmnmalo/Silinx#7491, reported in
+  pmnmalo/Silinx#7148): a MUXF7's I1 (select 1) on the lower LUT (A or C) and its I0 on the upper (B or D), a MUXF8's I1
+  on F7AMUX and its I0 on F7BMUX, as ISE puts a RAM128X1S's and a RAM256X1S's halves. The packer had the opposite order,
+  which inverted every F7 / F8 select in a design ISE's DRC still passed; Silinx's Map takes the same order, and
+  Silinx's check of the two Maps' sites needs both alike.
+
 ## 0.7.0
 
 - The XC6SLX9's TQG144 package (the EDGE Spartan 6's part; pmnmalo/Silinx#7364), in `chipdb-xc6slx9` beside its CSG324:
