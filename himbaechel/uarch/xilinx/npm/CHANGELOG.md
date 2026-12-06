@@ -4,6 +4,17 @@ Each version is the fork's tag `xc7-v<version>`, its GitHub release (the package
 package. A version's changes are written here before it is tagged. Before 1.0.0 a minor version may change the interface
 the [README](README.md) describes.
 
+## Unreleased
+
+- The -2 timed as the -2 (pmnmalo/Silinx#7111): each chip database holds a second speed grade, "2", the -1's timing
+  (Vivado's fit) with every delay, setup, hold and resistance 1/1.168 of it: Vivado's -2 on the same netlists of Silinx's
+  examples, on the xc7s50csga324-1 and -2 (RealDigital's Boolean Board and Urbana), 1.168 times the -1's Fmax on the
+  geometric mean. `--device` chooses it for a -2, -2L or -3 part (the -3 timed as the -2), DEFAULT (the -1's) for the
+  others. Before, every part was timed as a -1: the Urbana's estimates 0.64-0.75 of Vivado's, the Boolean's 0.75-0.93.
+  The placer's and the router's delay estimates (`predictDelay`, `estimateDelay`, the -1's delays) scaled with it. The
+  native CI places and routes blinky on the xc7s50csga324-2: its critical path's clock-to-out the -2's, 0.31 ns (0.36 on
+  the -1), its frequency above the -1's.
+
 ## 0.6.0
 
 The Spartan-7 (pmnmalo/Silinx#6842): the chip database of the xc7s50, for the Arty S7-50 and RealDigital's Boolean Board

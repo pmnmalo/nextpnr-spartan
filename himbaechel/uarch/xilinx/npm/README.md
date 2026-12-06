@@ -40,7 +40,7 @@ const fasm = files['design.fasm'];
 
   | argument | |
   |---|---|
-  | `--device <part>` | the part, with its package and speed grade: `xc7a35tcpg236-1`, `xc7a100tcsg324-1`, `xc7z020clg400-1`, `xc7s50csga324-1` |
+  | `--device <part>` | the part, with its package and speed grade: `xc7a35tcpg236-1`, `xc7a100tcsg324-1`, `xc7z020clg400-1`, `xc7s50csga324-1`, `xc7s50csga324-2`; a -2, -2L or -3 is timed with the chip database's -2 delays, any other with the -1's |
   | `--chipdb <file>` | the device's chip database, `chipdb(part)`'s bytes |
   | `--json <file>` | the netlist: Yosys's JSON of `synth_xilinx` (the 7-series' primitives) |
   | `-o xdc=<file>` | the constraints: the ports' `PACKAGE_PIN` and `IOSTANDARD`, the clocks' `create_clock` |
