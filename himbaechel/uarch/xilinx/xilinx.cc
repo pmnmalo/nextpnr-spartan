@@ -88,7 +88,10 @@ void XilinxImpl::init_database(Arch *arch)
     arch->load_chipdb(stringf("xilinx/chipdb-%s.bin", die.c_str()));
     std::string package = match[2].str();
     arch->set_package(package);
-    arch->set_speed_grade("DEFAULT");
+    // the speed grade (pmnmalo/Silinx#7111): the chip database's "2" for a -2, -2L or -3 (the -3 timed as the -2), its DEFAULT
+    // (the -1's) for a -1 or -1L
+    std::string speed = match[3].str();
+    arch->set_speed_grade((speed[0] == '2' || speed[0] == '3') ? "2" : "DEFAULT");
 }
 
 void XilinxImpl::init(Context *ctx)

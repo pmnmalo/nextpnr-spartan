@@ -4,6 +4,7 @@ import argparse
 import xilinx_device
 import filters
 import struct
+import copy
 import parse_sdf
 import timing_fit
 sys.path.append(path.join(path.dirname(__file__), "../../.."))
@@ -281,6 +282,30 @@ def import_sdf_timings(variant, sdfcell):
                 TimingValue(int(min(entry.rising.minv, entry.falling.minv)*1000),
                     int(max(entry.rising.maxv, entry.falling.maxv)*1000)))
 
+# The -2's timing (pmnmalo/Silinx#7111): the -1's (DEFAULT) with every delay, setup and hold, and every resistance (an RC
+# delay scales with it), times timing_fit.SPEED_GRADE_2_SCALE; capacitances as they are
+def add_speed_grade_2(ch: Chip):
+    def scaled(tv: TimingValue):
+        out = TimingValue()
+        for f in ("fast_min", "fast_max", "slow_min", "slow_max"):
+            setattr(out, f, round(getattr(tv, f) * timing_fit.SPEED_GRADE_2_SCALE))
+        return out
+    sg = copy.deepcopy(ch.timing.get_speed_grade("DEFAULT"), {id(ch.strs): ch.strs})
+    sg.name = ch.strs.id("2")
+    for p in sg.pip_classes:
+        if p is not None:
+            p.int_delay, p.out_res = scaled(p.int_delay), scaled(p.out_res)
+    for n in sg.node_classes:
+        if n is not None:
+            n.delay, n.res = scaled(n.delay), scaled(n.res)
+    for cell in sg.cell_types:
+        for pin in cell.pin_data.values():
+            for arc in pin.comb_arcs:
+                arc.delay = scaled(arc.delay)
+            for arc in pin.reg_arcs:
+                arc.setup, arc.hold, arc.clk_q = scaled(arc.setup), scaled(arc.hold), scaled(arc.clk_q)
+    ch.timing.speed_grades[ch.timing.speed_grade_idx["2"]] = sg
+
 def import_bram_timings(timing, sdf):
     def import_bus_sethold(cell, port, width, clock, entry):
         for i in range(width):
@@ -385,7 +410,9 @@ def main():
     # Init constant ids
     ch = Chip("xilinx", args.device, d.width, d.height)
     ch.strs.read_constids(path.join(path.dirname(__file__), args.constids))
-    ch.set_speed_grades(["DEFAULT", ]) # TODO: figure out how speed grades are supposed to work in prjxray
+    # Two speed grades (pmnmalo/Silinx#7111): DEFAULT, the -1 (timing_fit.py's, Vivado's on a -1), and "2", the -1's
+    # scaled (add_speed_grade_2; Project X-Ray has no timing per speed grade)
+    ch.set_speed_grades(["DEFAULT", "2"])
     # Import tile types
     for tile in d.tiles:
         tile_type = tile.tile_type()
@@ -492,6 +519,7 @@ def main():
         dsp.add_comb_arc(f"B{i}", f"BCOUT{i}", TimingValue(timing_fit.DSP48E1_B_BCOUT))
 
     import_bram_timings(ch.timing, parse_sdf.parse_sdf_file(path.join(timings_root, "timings", "BRAM_L.sdf")))
+    add_speed_grade_2(ch)
 
     # Import package pins
     for package_name, package in sorted(d.packages.items(), key=lambda x:x[0]):
