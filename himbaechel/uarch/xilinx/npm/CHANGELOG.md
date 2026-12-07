@@ -4,7 +4,9 @@ Each version is the fork's tag `xc7-v<version>`, its GitHub release (the package
 package. A version's changes are written here before it is tagged. Before 1.0.0 a minor version may change the interface
 the [README](README.md) describes.
 
-## Unreleased
+## 0.7.0
+
+The -2 timed as the -2 (pmnmalo/Silinx#7111): a second speed grade in each chip database, the -1's delays scaled.
 
 - The -2 timed as the -2 (pmnmalo/Silinx#7111): each chip database holds a second speed grade, "2", the -1's timing
   (Vivado's fit) with every delay, setup, hold and resistance 1/1.168 of it: Vivado's -2 on the same netlists of Silinx's
