@@ -4,7 +4,7 @@ Each version is the fork's tag `spartan6-v<version>`, its GitHub release (the pa
 npm package. A version's changes are written here before it is tagged. Before 1.0.0 a minor version may change the
 interface the [README](README.md) describes.
 
-## Unreleased
+## 0.7.2
 
 - A CARRY4's slice whose storage element is a gate (AND2L) for a stage's sum beside its carry out: every other stage
   whose carry out leaves the slice and whose sum has a load, a flip-flop's D only too, a gate as well, the carry out by
