@@ -4,6 +4,15 @@ Each version is the fork's tag `spartan6-v<version>`, its GitHub release (the pa
 npm package. A version's changes are written here before it is tagged. Before 1.0.0 a minor version may change the
 interface the [README](README.md) describes.
 
+## Unreleased
+
+- A CARRY4's slice whose storage element is a gate (AND2L) for a stage's sum beside its carry out: every other stage
+  whose carry out leaves the slice and whose sum has a load, a flip-flop's D only too, a gate as well, the carry out by
+  the multiplexed output (pmnmalo/Silinx#7985). Before, that stage's flip-flop could not be in the slice (the gate takes
+  its control), so its sum and its carry out both needed the multiplexed output and the packing stopped ("its pin CMUX
+  carries two nets"), as on Silinx's selftest-fpga example, a counter's CO<2> taken by ABC's LUTs. Silinx's Map does the
+  same (fpga/s6/pack.js); tests/pack.txt packs the example.
+
 ## 0.7.1
 
 - A MUXF7's and a MUXF8's inputs on the LUTs ISE's map puts them on (pmnmalo/Silinx#7491, reported in

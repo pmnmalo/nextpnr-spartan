@@ -242,20 +242,28 @@ struct SlicePacker
                         S(si).pos[i].x = di;
                 }
                 // the sum and the carry out both out of a position: the sum through the storage element as a gate
-                // (map's AND2L), the slice then without any flip-flop
+                // (map's AND2L), the slice then without any flip-flop; then every other position whose carry out
+                // leaves and whose sum has a load, a flip-flop's D only too, a gate as well: that flip-flop cannot be in
+                // the slice any more, and the sum and the carry out would both need the multiplexed output
+                // (pmnmalo/Silinx#7985: a counter's CO<2> taken by ABC's LUTs, its O<2> a flip-flop's)
+                bool sum_out[4] = {}, sum_used[4] = {}, co_out[4] = {}, gate = false;
                 for (int i = 0; i < 4; i++) {
                     int o = c.pin(bus("O", i), 0), co = c.pin(bus("CO", i), 0);
-                    bool sum_out = false, co_out = false;
                     if (o > 1)
-                        for (auto &l : loads(o))
-                            sum_out |= !(ff_kind(cell(l.cell).type) && l.pin == "D");
+                        for (auto &l : loads(o)) {
+                            sum_used[i] = true;
+                            sum_out[i] |= !(ff_kind(cell(l.cell).type) && l.pin == "D");
+                        }
                     if (i < 3 && co > 1)
                         for (auto &l : loads(co))
-                            co_out |= !(cell(l.cell).type == "CARRY4" && l.pin == "CI");
-                    if (sum_out && co_out && !S(si).ctrl) {
-                        S(si).pos[i].ff = {Ff::AND2L, 0};
-                        S(si).ctrl = AND2L;
-                    }
+                            co_out[i] |= !(cell(l.cell).type == "CARRY4" && l.pin == "CI");
+                    gate |= sum_out[i] && co_out[i];
+                }
+                if (gate) {
+                    S(si).ctrl = AND2L;
+                    for (int i = 0; i < 4; i++)
+                        if (co_out[i] && sum_used[i])
+                            S(si).pos[i].ff = {Ff::AND2L, 0};
                 }
                 // CYINIT from AX when it is a signal (a constant is a setting)
                 int cy = c.pin("CYINIT", 0);
