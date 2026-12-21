@@ -19,6 +19,7 @@
 
 #include "log.h"
 #include "nextpnr.h"
+#include "pll_cell.h"
 #include "timing.h"
 #include "util.h"
 
@@ -113,10 +114,114 @@ struct MistralBitgen
 
     void write_clkbuf_cell(CellInfo *ci, int x, int y, int bi)
     {
-        (void)ci; // currently unused
         auto pos = CycloneV::xy2pos(x, y);
-        cv->bmux_r_set(CycloneV::CMUXHG, pos, CycloneV::INPUT_SEL, bi, 0x1b); // hardcode to general routing
-        cv->bmux_m_set(CycloneV::CMUXHG, pos, CycloneV::TESTSYN_ENOUT_SELECT, bi, CycloneV::PRE_SYNENB);
+        // lanes 4..7: the vertical clock muxes' (CMUXVG), a PLL's only
+        const CycloneV::block_type_t cmux = bi >= 4 ? CycloneV::CMUXVG : CycloneV::CMUXHG;
+        if (bi >= 4)
+            bi -= 4;
+        // general routing (0x1b), or the PLL counter's PLLIN its input comes from
+        int select = 0x1b;
+        auto net = ci->getPort(id_A);
+        auto input = ctx->getBelPinWire(ci->bel, id_A);
+        if (net && net->wires.count(input) && ctx->pll_clock_select.count(net->wires.at(input).pip))
+            select = ctx->pll_clock_select.at(net->wires.at(input).pip);
+        NPNR_ASSERT(cv->bmux_r_set(cmux, pos, CycloneV::INPUT_SEL, bi, select));
+        cv->bmux_m_set(cmux, pos, CycloneV::TESTSYN_ENOUT_SELECT, bi, CycloneV::PRE_SYNENB);
+    }
+
+    // An FPLL's settings (ported from DeanoC/nextpnr's FPLL writer): the counters, M and N, the fractional word, the
+    // loop filter and the charge pump as the solver chose them (pll_solver.h), and the settings Quartus Prime 17.0.2
+    // writes with them
+    void write_pll_cell(CellInfo *ci, int x, int y)
+    {
+        using namespace mistral_pll_solver;
+        auto pos = CycloneV::xy2pos(x, y);
+        auto raw = [&](CycloneV::bmux_type_t mux, uint64_t value, int index = 0) {
+            NPNR_ASSERT(cv->bmux_r_set(CycloneV::FPLL, pos, mux, index, value));
+        };
+        auto flag = [&](CycloneV::bmux_type_t mux, bool value, int index = 0) {
+            NPNR_ASSERT(cv->bmux_b_set(CycloneV::FPLL, pos, mux, index, value));
+        };
+        auto ref = ci->getPort(id_refclk);
+        auto pip = ref->wires.at(ctx->getBelPinWire(ci->bel, id_refclk)).pip;
+        raw(CycloneV::CLKIN_0_SRC, ctx->pll_ref_select.at(pip));
+        // the packer checked the request, and the solver is deterministic
+        MistralPllRequest req;
+        NPNR_ASSERT(mistral_pll_parse(ctx, ci, req).empty());
+        Result solved = solve(req.ref_hz, req.fractional, req.outputs);
+        NPNR_ASSERT(solved.solution);
+        const Solution &sol = *solved.solution;
+        std::vector<int> counters;
+        {
+            std::string list = str_or_default(ci->attrs, ctx->id("MISTRAL_PLL_COUNTERS"), "");
+            size_t start = 0;
+            while (start < list.size()) {
+                size_t comma = list.find(',', start);
+                counters.push_back(std::stoi(list.substr(start, comma - start)));
+                start = comma == std::string::npos ? list.size() : comma + 1;
+            }
+        }
+        NPNR_ASSERT(int(counters.size()) == req.clocks);
+        static const std::array<CycloneV::bmux_type_t, 9> cout_en{
+                CycloneV::C0_COUT_EN, CycloneV::C1_COUT_EN, CycloneV::C2_COUT_EN, CycloneV::C3_COUT_EN,
+                CycloneV::C4_COUT_EN, CycloneV::C5_COUT_EN, CycloneV::C6_COUT_EN, CycloneV::C7_COUT_EN,
+                CycloneV::C8_COUT_EN};
+        bool upper_counter = false;
+        for (int i = 0; i < req.clocks; ++i) {
+            const CounterSetting &cs = sol.outputs[i];
+            int counter = counters[i];
+            upper_counter |= counter >= 4;
+            raw(CycloneV::DPRIO0_CNT_HI_DIV, cs.high & 0xff, counter);
+            raw(CycloneV::DPRIO0_CNT_LO_DIV, cs.low & 0xff, counter);
+            flag(CycloneV::DPRIO0_CNT_ODD_DIV_EVEN_DUTY_EN, cs.odd, counter);
+            if (cs.bypass)
+                flag(CycloneV::BYPASS_EN, true, counter);
+            if (cs.preset != 1 || cs.phase_mux != 0) {
+                raw(CycloneV::CNT_PRESET, cs.preset, counter);
+                raw(CycloneV::CNT_PH_MUX_PRESET, cs.phase_mux, counter);
+            }
+            raw(CycloneV::CNT_IN_SRC, 0, counter);
+            flag(cout_en[counter], true);
+        }
+        raw(CycloneV::M_CNT_HI_DIV_SETTING, (sol.m + 1) / 2);
+        raw(CycloneV::M_CNT_LO_DIV_SETTING, sol.m / 2);
+        if (sol.m_odd)
+            flag(CycloneV::M_CNT_ODD_DIV_DUTY_EN, true);
+        if (sol.n_bypass) {
+            flag(CycloneV::N_CNT_BYPASS_EN, true);
+            raw(CycloneV::N_CNT_HI_DIV_SETTING, 0);
+            raw(CycloneV::N_CNT_LO_DIV_SETTING, 0);
+        } else {
+            // N has no duty-cycle correction, an odd N's included
+            raw(CycloneV::N_CNT_HI_DIV_SETTING, (sol.n + 1) / 2);
+            raw(CycloneV::N_CNT_LO_DIV_SETTING, sol.n / 2);
+        }
+        if (sol.fractional)
+            raw(CycloneV::DSM_OUT_SEL, 1);
+        raw(CycloneV::M_CNT_LO_PRESET_SETTING, sol.m_low_preset);
+        raw(CycloneV::M_CNT_PH_MUX_PRESET_SETTING, sol.m_phase_preset);
+        raw(CycloneV::FBCLK_MUX_2, 1);
+        raw(CycloneV::VCO_DIV, sol.vco_div_setting);
+        raw(CycloneV::TCLK_SEL, 0);
+        raw(CycloneV::BWCTRL, sol.bwctrl);
+        raw(CycloneV::CP_CURRENT, sol.cp_current);
+        raw(CycloneV::FRACTIONAL_DIVISION_SETTING, sol.k);
+        raw(CycloneV::LOCK_FILTER_CFG_SETTING, 0x19);
+        raw(CycloneV::UNLOCK_FILTER_CFG_SETTING, 2);
+        flag(CycloneV::CTRL_OVERRIDE_SETTING, false);
+        flag(CycloneV::NREVERT_INVERT, true);
+        // Quartus enables the VCO's phase 0 only when a counter of C4..C8 is used
+        if (upper_counter)
+            flag(CycloneV::VCO0PH_EN, true);
+        for (auto mux : {CycloneV::VCO_PH0_EN, CycloneV::VCO_PH1_EN, CycloneV::VCO_PH2_EN, CycloneV::VCO_PH3_EN,
+                         CycloneV::VCO_PH4_EN, CycloneV::VCO_PH5_EN, CycloneV::VCO_PH6_EN, CycloneV::VCO_PH7_EN})
+            flag(mux, true);
+        flag(CycloneV::FPLL_ENABLE, true);
+        // an active-high rst from the fabric: the routing's default bit; none (tied low): inverted, held inactive
+        NPNR_ASSERT(cv->inv_set(find_rnode(CycloneV::FPLL, pos, CycloneV::NRESET0), ci->getPort(id_rst) == nullptr));
+        // Quartus powers down the unused auxiliary bandgap at the FPLL (0, 73) whenever a PLL is used, that one's
+        // included: without it the PLL never locked on a board (DeanoC/nextpnr's mistral/tests/pll/README.md)
+        NPNR_ASSERT(cv->bmux_b_set(CycloneV::FPLL, CycloneV::xy2pos(0, 73), CycloneV::PL_AUX_BG_POWERDOWN, 0, true));
     }
 
     void write_m10k_cell(CellInfo *ci, int x, int y, int bi)
@@ -186,6 +291,8 @@ struct MistralBitgen
                 write_io_cell(ci, loc.x, loc.y, bi);
             else if (ctx->is_clkbuf_cell(ci->type))
                 write_clkbuf_cell(ci, loc.x, loc.y, bi);
+            else if (ci->type == id_altera_pll)
+                write_pll_cell(ci, loc.x, loc.y);
             else if (ci->type == id_MISTRAL_M10K)
                 write_m10k_cell(ci, loc.x, loc.y, bi);
         }

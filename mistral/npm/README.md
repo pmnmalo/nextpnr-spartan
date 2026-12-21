@@ -5,7 +5,8 @@ database), in WebAssembly, run by YoWASP's runtime (`@yowasp/runtime`), in Node 
 Cyclone V designs of [Silinx ISE](https://github.com/pmnmalo/Silinx-ISE) (Yosys's `synth_intel_alm -family cyclonev`) and
 writes their bitstream, a `.rbf`. Its source is the fork [pmnmalo/nextpnr-spartan](https://github.com/pmnmalo/nextpnr-spartan)
 (branch `silinx`, `mistral/`; `mistral/ci/build-wasm.sh` builds it, with Mistral at the commit `.github/workflows/mistral.yml`
-pins). Experimental, as nextpnr-mistral is upstream.
+pins). Experimental, as nextpnr-mistral is upstream. Its PLLs (Quartus's `altera_pll`, frequencies only, on the 5CSEBA6U23I7)
+are ported from DeanoC/nextpnr's Cyclone V PLL support.
 
 Dies (Mistral's routing data, one file each, `data/<die>-r.bin`):
 - **e50f**: the Cyclone V E A2 and A4 (5CEBA2…, 5CEBA4…): the Terasic DE0-CV's 5CEBA4F23C7;

@@ -20,6 +20,7 @@
 #ifndef MISTRAL_ARCH_H
 #define MISTRAL_ARCH_H
 
+#include <array>
 #include <set>
 #include <sstream>
 
@@ -413,9 +414,18 @@ struct Arch : BaseArch<ArchRanges>
 
     bool checkPipAvailForNet(PipId pip, const NetInfo *net) const override
     {
-        if (is_pip_blocked(pip))
+        if (is_pip_blocked(pip) || is_pll_pip_private(pip, net))
             return false;
         return BaseArch::checkPipAvailForNet(pip, net);
+    }
+
+    // A PLL's dedicated edges (create_plls) are for PLL nets only: a counter's edge into a clock buffer for a net a PLL
+    // drives, a reference edge from a pad for a net that feeds a PLL.
+    bool is_pll_pip_private(PipId pip, const NetInfo *net) const
+    {
+        if (pll_private_pips.count(pip) && !(net && net->driver.cell && net->driver.cell->type == id_altera_pll))
+            return true;
+        return pll_private_ref_pips.count(pip) && !net_feeds_pll(net);
     }
 
     // -------------------------------------------------
@@ -479,6 +489,23 @@ struct Arch : BaseArch<ArchRanges>
     void create_gpio(int x, int y);                    // io.cc
     void create_clkbuf(int x, int y);                  // globals.cc
     void create_control(int x, int y);                 // globals.cc
+    void create_plls();                                // globals.cc
+
+    // The FPLLs (create_plls, the PLL packer in pack.cc, the FPLL writer in bitstream.cc): a reference edge's
+    // CLKIN_0_SRC, a counter edge's CMUX INPUT_SEL, each FPLL's clock buffers by counter C0..C8
+    dict<PipId, int> pll_ref_select, pll_clock_select;
+    dict<BelId, std::array<std::vector<BelId>, 9>> pll_clock_bels;
+    WireId pll_output_wire(const CellInfo *pll, IdString port) const; // its output port's counter wire
+    pool<PipId> pll_private_pips, pll_private_ref_pips;
+    static bool net_feeds_pll(const NetInfo *net)
+    {
+        if (net == nullptr)
+            return false;
+        for (auto &user : net->users)
+            if (user.cell && user.cell->type == id_altera_pll)
+                return true;
+        return false;
+    }
     void create_hps_mpu_general_purpose(int x, int y); // globals.cc
 
     // -------------------------------------------------

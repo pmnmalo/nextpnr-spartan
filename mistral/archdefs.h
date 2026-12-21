@@ -79,8 +79,10 @@ struct BelId
     BelId(CycloneV::pos_t _pos, uint16_t _z) : pos{_pos}, z{_z} {}
 
     // pos_t is used for X/Y, nextpnr-cyclonev uses its own Z coordinate system.
+    // (0, 0, 0) is a real bel: the FPLL at the origin (create_plls). BelId() means unbound, so its z stays outside
+    // the tiles' indices.
     CycloneV::pos_t pos = 0;
-    uint16_t z = 0;
+    uint16_t z = std::numeric_limits<uint16_t>::max();
 
     bool operator==(const BelId &other) const { return pos == other.pos && z == other.z; }
     bool operator!=(const BelId &other) const { return pos != other.pos || z != other.z; }

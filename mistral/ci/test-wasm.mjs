@@ -6,13 +6,16 @@
 // every net routed, the maximum frequency within 10 % of the native build's and the WebAssembly build's own runs the same (some
 // nets routed through other wires: the router's ties broken otherwise, wasi-libc's arithmetic functions not glibc's). Then the package's
 // dies and dieOf. pmnmalo/Silinx#5377.
-//   node test-wasm.mjs <package dir> <yosys package dir> [native nextpnr-mistral]
+// A design's header may say `// boards: <board> …` (the others must fail with the message of its `// elsewhere: <text>`) and
+// `// rbf: <regular expression>` lines: given Mistral's mistral-cv, the .rbf decompiled by it must have a line matching each
+// (the PLLs' settings, pmnmalo/Silinx#9219).
+//   node test-wasm.mjs <package dir> <yosys package dir> [native nextpnr-mistral] [mistral-cv]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const [pkg, yosysPkg, native] = process.argv.slice(2).map(p => p && path.resolve(p));
+const [pkg, yosysPkg, native, mistralCv] = process.argv.slice(2).map(p => p && path.resolve(p));
 const tests = path.join(path.dirname(new URL(import.meta.url).pathname), 'tests');
 const { runNextpnrMistral, Exit, data, dies, dieOf, version } = await import(path.join(pkg, 'gen', 'bundle.js'));
 const { runYosys } = await import(path.join(yosysPkg, 'gen', 'bundle.js'));
@@ -46,8 +49,22 @@ for (const file of fs.readdirSync(tests).filter(f => f.endsWith('.v')).sort()) {
     { 'design.v': src }, { stdout: null, stderr: null });
   const netlist = syn['design.json'];
   console.log(`${name}: synthesised (${((Date.now() - t0y) / 1000).toFixed(1)} s)`);
+  const only = src.match(/^\/\/ boards: (.+)$/m)?.[1].trim().split(/\s+/), elsewhere = src.match(/^\/\/ elsewhere: (.+)$/m)?.[1].trim();
+  const expected = [...src.matchAll(/^\/\/ rbf: (.+)$/gm)].map(m => new RegExp(m[1].trim()));
   for (const [board, b] of Object.entries(BOARDS)) {
     const what = `${name} on ${board} (${b.part})`, constraints = qsf(b, src);
+    if (only && !only.includes(board)) {
+      // (not on this board: nextpnr refuses it, with its message)
+      let log = '', refused = false;
+      try {
+        await runNextpnrMistral(['--device', b.part, '--json', 'design.json', '--qsf', 'design.qsf', '--rbf', 'design.rbf'],
+          { ...await data(b.part), 'design.json': netlist, 'design.qsf': constraints }, { stdout: x => { log += text(x); }, stderr: x => { log += text(x); }, decodeASCII: false });
+      } catch (e) { refused = e instanceof Exit; }
+      const ok = refused && (!elsewhere || log.includes(elsewhere));
+      console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${refused ? 'refused' : 'NOT refused'}${elsewhere ? `, ${log.includes(elsewhere) ? 'its message' : 'NOT its message'}` : ''}`);
+      failed ||= !ok;
+      continue;
+    }
     const args = ['--device', b.part, '--json', 'design.json', '--qsf', 'design.qsf', '--rbf', 'design.rbf', '--write', 'routed.json', '--seed', '1'];
     let log = '';
     const out = bytes => { log += text(bytes); };
@@ -94,8 +111,20 @@ for (const file of fs.readdirSync(tests).filter(f => f.endsWith('.v')).sort()) {
         message += `, the native build failed: ${String(e.stderr ?? e.message).split('\n').filter(l => /ERROR/.test(l)).join(' ')}`;
       }
     }
+    if (ok && expected.length && mistralCv) {
+      // the .rbf decompiled by Mistral's own tool: each setting expected there
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mistral-cv-'));
+      fs.writeFileSync(path.join(dir, 'design.rbf'), rbf);
+      const run = spawnSync(mistralCv, ['decomp', b.part, 'design.rbf', 'design.bt'], { cwd: dir, encoding: 'utf8' });
+      const lines = run.status === 0 ? fs.readFileSync(path.join(dir, 'design.bt'), 'utf8').split('\n') : [];
+      const missing = expected.filter(re => !lines.some(l => re.test(l)));
+      ok = run.status === 0 && missing.length === 0;
+      message += run.status !== 0 ? `, mistral-cv failed: ${run.stderr.trim()}` : missing.length ? `, NOT in the decompiled .rbf: ${missing.join(' ')}` : `, its ${expected.length} settings in the decompiled .rbf`;
+      if (!ok || process.env.MISTRAL_SHOW_PLL) console.log(lines.filter(l => /^s (FPLL|CMUX)/.test(l)).join('\n'));
+    }
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${message} (${secs} s, peak rss ${rss} MiB)`);
     if (!ok) console.log(log.split('\n').filter(l => /ERROR|Warning/.test(l)).slice(0, 10).join('\n'));
+    if (expected.length) console.log(log.split('\n').filter(l => /^Info: PLL '/.test(l)).join('\n'));
     failed ||= !ok;
   }
 }

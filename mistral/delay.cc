@@ -68,6 +68,13 @@ TimingPortClass Arch::getPortTimingClass(const CellInfo *cell, IdString port, in
         } else if (port.in(id_B1DATA)) {
             return TMG_REGISTER_OUTPUT;
         }
+    } else if (cell->type == id_altera_pll) {
+        // its outputs' clocks are the packer's constraints of their nets (setup_plls); rst an asynchronous endpoint,
+        // locked a start point, neither with a model of the PLL's own
+        if (port == id_rst)
+            return TMG_ENDPOINT;
+        if (port == id_locked)
+            return TMG_STARTPOINT;
     }
     return TMG_IGNORE;
 }
@@ -337,6 +344,10 @@ bool Arch::getArcDelayOverride(const NetInfo *net_info, const PortRef &sink, Del
         PipId pip = *it;
         auto src = getPipSrcWire(pip);
         auto dst = getPipDstWire(pip);
+
+        // a pad's dedicated edge to an FPLL is its clock tap, which Mistral's analogue model does not describe
+        if (pll_ref_select.count(pip))
+            return false;
 
         if (src.is_nextpnr_created())
             continue;

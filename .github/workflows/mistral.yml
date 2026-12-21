@@ -16,9 +16,12 @@ on:
   workflow_dispatch:
 
 env:
-  # Mistral's code and data at a pinned commit (upstream nextpnr's CI's MISTRAL_REVISION, .github/workflows/arch_ci.yml)
-  # pinned: {"kind": "commit", "name": "Mistral (nextpnr-mistral's database)", "repo": "Ravenslofty/mistral", "match": "MISTRAL_REF: (?<commit>[0-9a-f]{40})"}
-  MISTRAL_REF: ebfc0dd2cc7d6d2159b641a397c88554840e93c9
+  # Mistral's code and data at a pinned commit: DeanoC/mistral's, upstream's ebfc0dd with the LAB and MLAB tables' clock
+  # select and clock inversion fields put right (Ravenslofty/mistral#24, not yet merged; pmnmalo/Silinx#9218), which the
+  # PLLs' support needs too (pmnmalo/Silinx#9219); back to Ravenslofty/mistral once that is merged there
+  # pinned: {"kind": "commit", "name": "Mistral (nextpnr-mistral's database)", "repo": "DeanoC/mistral", "match": "MISTRAL_REF: (?<commit>[0-9a-f]{40})"}
+  MISTRAL_REPO: DeanoC/mistral
+  MISTRAL_REF: b28e30a36b5139aaed5a5d361a30b542e6b7c758
   # YoWASP's Yosys, as Silinx's (its package.json), for the test designs
   YOSYS_PACKAGE: '@yowasp/yosys@0.70.1258'
 
@@ -34,7 +37,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/checkout@v4
         with:
-          repository: Ravenslofty/mistral
+          repository: ${{ env.MISTRAL_REPO }}
           ref: ${{ env.MISTRAL_REF }}
           path: mistral-src
       - uses: actions/setup-node@v4
@@ -66,10 +69,23 @@ jobs:
             -DBUILD_GUI=OFF -DBUILD_PYTHON=OFF > native-configure.log 2>&1 || { tail -30 native-configure.log; exit 1; }
           cmake --build native-build -j "$(nproc)" --target nextpnr-mistral > native-build.log 2>&1 || { grep -E "error" -A3 native-build.log | head -40; exit 1; }
           ls -la native-build/nextpnr-mistral
+      - name: The PLL solver against Quartus's choices (pmnmalo/Silinx#9219)
+        run: |
+          for t in solver_config solver_cases; do
+            c++ -std=c++17 -O2 -Wall -Wextra -I mistral "mistral/ci/tests/pll/$t.cpp" -o "$RUNNER_TEMP/$t"
+          done
+          "$RUNNER_TEMP/solver_config"
+          "$RUNNER_TEMP/solver_cases" mistral/ci/tests/pll/cases.txt > "$RUNNER_TEMP/solver_cases.log" || { cat "$RUNNER_TEMP/solver_cases.log"; exit 1; }
+          tail -1 "$RUNNER_TEMP/solver_cases.log"
+      - name: Build Mistral's mistral-cv (the .rbf decompiled)
+        run: |
+          cmake -B mistral-cv-build -S mistral-src -DCMAKE_BUILD_TYPE=Release > mistral-cv-configure.log 2>&1 || { tail -30 mistral-cv-configure.log; exit 1; }
+          cmake --build mistral-cv-build -j "$(nproc)" --target mistral-cv > mistral-cv-build.log 2>&1 || { grep -E "error" -A3 mistral-cv-build.log | head -40; exit 1; }
       - name: Test the package in Node, against the native build
         run: |
           mkdir -p "$RUNNER_TEMP/yosys" && (cd "$RUNNER_TEMP/yosys" && npm install --no-save --no-audit --no-fund "$YOSYS_PACKAGE" > /dev/null)
-          node mistral/ci/test-wasm.mjs wasm-build/npm "$RUNNER_TEMP/yosys/node_modules/@yowasp/yosys" native-build/nextpnr-mistral
+          node mistral/ci/test-wasm.mjs wasm-build/npm "$RUNNER_TEMP/yosys/node_modules/@yowasp/yosys" native-build/nextpnr-mistral \
+            "$(find mistral-cv-build -name mistral-cv -type f -perm -u+x | head -1)"
       - uses: actions/upload-artifact@v4
         with:
           name: npm-package

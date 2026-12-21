@@ -20,10 +20,44 @@
 #include "design_utils.h"
 #include "log.h"
 #include "nextpnr.h"
+#include "pll_cell.h"
 #include "util.h"
 
 NEXTPNR_NAMESPACE_BEGIN
 namespace {
+
+// A PLL's order: its HDL source's (file, line, column), then its name, so that the first PLL of the source takes the
+// first FPLL whatever the netlist's order
+std::tuple<std::string, int, int, std::string> pll_source_key(Context *ctx, const CellInfo *ci)
+{
+    std::string file;
+    int line = 1 << 30, column = 1 << 30;
+    auto found = ci->attrs.find(ctx->id("src"));
+    if (found != ci->attrs.end()) {
+        std::string src = found->second.str;
+        auto bar = src.find('|');
+        if (bar != std::string::npos)
+            src.resize(bar);
+        auto colon = src.rfind(':');
+        if (colon != std::string::npos) {
+            file = src.substr(0, colon);
+            const char *p = src.c_str() + colon + 1;
+            int parsed_line = 0, parsed_column = 0;
+            while (*p >= '0' && *p <= '9')
+                parsed_line = parsed_line * 10 + (*p++ - '0');
+            if (*p == '.') {
+                ++p;
+                while (*p >= '0' && *p <= '9')
+                    parsed_column = parsed_column * 10 + (*p++ - '0');
+            }
+            if (parsed_line > 0) {
+                line = parsed_line;
+                column = parsed_column;
+            }
+        }
+    }
+    return {file, line, column, ci->name.str(ctx)};
+}
 struct MistralPacker
 {
     MistralPacker(Context *ctx) : ctx(ctx) {};
@@ -491,11 +525,237 @@ struct MistralPacker
         }
     }
 
+    // The altera_pll cells (Quartus's generic PLL, a black box of Yosys's synth_intel_alm): each solved as Quartus Prime
+    // 17.0.2 would (pll_solver.h), bound to an FPLL its reference pin reaches by a dedicated edge, each output used
+    // given a counter with a free clock buffer lane, and its clock constraint the frequency achieved. Ported from
+    // DeanoC/nextpnr (mistral/pack.cc's setup_plls there), its frequencies only: no phase shift, a 50 % duty, one clock
+    // buffer per output.
+    void setup_plls()
+    {
+        using namespace mistral_pll_solver;
+        // the FPLLs in the order of preference, and within one the counters C6/C7/C5/C8 on their lanes 2/3/1/0 first
+        auto site_rank = [&](BelId bel) {
+            Loc l = ctx->getBelLocation(bel);
+            static const std::array<std::pair<int, int>, 6> order{
+                    {{0, 14}, {0, 31}, {0, 55}, {89, 0}, {0, 73}, {0, 0}}};
+            for (size_t i = 0; i < order.size(); ++i)
+                if (order[i].first == l.x && order[i].second == l.y)
+                    return int(i);
+            return int(order.size());
+        };
+        const std::array<int, 9> counter_order{6, 7, 5, 8, 4, 0, 1, 2, 3};
+        auto preferred_lane = [](int counter) { return counter == 6 ? 2 : counter == 7 ? 3 : counter == 5 ? 1 : 0; };
+        const std::array<int, 8> lane_order{2, 3, 1, 0, 4, 5, 6, 7}; // the horizontal lanes, then the vertical ones
+        std::vector<CellInfo *> plls;
+        for (auto &entry : ctx->cells)
+            if (entry.second->type == id_altera_pll)
+                plls.push_back(entry.second.get());
+        std::stable_sort(plls.begin(), plls.end(), [&](CellInfo *a, CellInfo *b) {
+            return pll_source_key(ctx, a) < pll_source_key(ctx, b);
+        });
+        for (CellInfo *ci : plls) {
+            if (ctx->args.device != "5CSEBA6U23I7")
+                log_error("PLL '%s': PLLs are supported on the 5CSEBA6U23I7 only (the device whose PLL settings were "
+                          "measured against Quartus), not on %s.\n",
+                          ctx->nameOf(ci), ctx->args.device.c_str());
+            MistralPllRequest req;
+            std::string err = mistral_pll_parse(ctx, ci, req);
+            if (!err.empty())
+                log_error("PLL '%s': %s.\n", ctx->nameOf(ci), err.c_str());
+            for (int i = 0; i < req.clocks; ++i)
+                if (req.outputs[i].phase_ps != 0 || req.outputs[i].duty != 50)
+                    log_error("PLL '%s': output %d asks for a phase shift or a duty cycle other than 50 %%, which this "
+                              "build does not support.\n",
+                              ctx->nameOf(ci), i);
+            Result solved = solve(req.ref_hz, req.fractional, req.outputs);
+            if (!solved.solution)
+                log_error("PLL '%s': unsupported PLL output frequency request: %s.\n", ctx->nameOf(ci),
+                          solved.error.c_str());
+            const Solution &sol = *solved.solution;
+            int clocks = req.clocks;
+            // Yosys names a one-bit output bus outclk
+            if (ci->ports.count(ctx->id("outclk[0]")) && !ci->ports.count(id_outclk)) {
+                ci->renamePort(ctx->id("outclk[0]"), id_outclk);
+                ci->pin_data.erase(ctx->id("outclk[0]"));
+            }
+            for (auto &port : ci->ports) {
+                if (port.first.in(id_refclk, id_locked, id_rst))
+                    continue;
+                bool used_output = false;
+                for (int i = 0; i < clocks; ++i)
+                    if (port.first == mistral_pll_output_port(ctx, ci, i))
+                        used_output = true;
+                if (!used_output && port.second.net)
+                    log_error("PLL '%s': unsupported port '%s'.\n", ctx->nameOf(ci), ctx->nameOf(port.first));
+            }
+            // rst: unconnected or tied low (the packer's ground net by now), held inactive by the FPLL's own
+            // inversion (the FPLL writer); tied high, an error; else driven by the fabric
+            NetInfo *rst = ci->getPort(id_rst);
+            if (rst == vcc_net || get_pin_needed_muxval(ci, id_rst) == PIN_1)
+                log_error("PLL '%s': rst is tied high: the PLL would never run.\n", ctx->nameOf(ci));
+            if (!rst || rst == gnd_net || !rst->driver.cell || get_pin_needed_muxval(ci, id_rst) == PIN_0) {
+                ci->disconnectPort(id_rst);
+                ci->ports.erase(id_rst);
+                ci->pin_data.erase(id_rst);
+            }
+
+            NetInfo *ref = ci->getPort(id_refclk);
+            NetInfo *buffered_ref = nullptr;
+            // a reference Yosys buffered for registers of the fabric too: the PLL takes the pad's dedicated edge, the
+            // buffer stays for the fabric
+            if (ref && ref->driver.cell && ref->driver.cell->type == id_MISTRAL_CLKBUF && ref->driver.port == id_Q) {
+                NetInfo *pad_net = ref->driver.cell->getPort(id_A);
+                if (pad_net) {
+                    buffered_ref = ref;
+                    ci->disconnectPort(id_refclk);
+                    ci->connectPort(id_refclk, pad_net);
+                    ref = pad_net;
+                }
+            }
+            if (!ref || !ref->driver.cell || ref->driver.cell->type != id_MISTRAL_IB ||
+                ref->driver.cell->bel == BelId())
+                log_error("PLL '%s': refclk must come from a clock input pin given a location.\n", ctx->nameOf(ci));
+            std::vector<NetInfo *> outputs(clocks);
+            std::vector<CellInfo *> buffers(clocks, nullptr);
+            for (int i = 0; i < clocks; ++i) {
+                outputs[i] = ci->getPort(mistral_pll_output_port(ctx, ci, i));
+                // an output with no load keeps its counter, with no lane
+                if (!outputs[i] || outputs[i]->users.empty())
+                    continue;
+                for (auto user : outputs[i]->users) {
+                    if (!ctx->is_clkbuf_cell(user.cell->type) || user.port != id_A)
+                        log_error("PLL '%s': output %d must feed only clock buffers.\n", ctx->nameOf(ci), i);
+                    if (buffers[i])
+                        log_error("PLL '%s': output %d feeds more than one clock buffer.\n", ctx->nameOf(ci), i);
+                    buffers[i] = user.cell;
+                }
+            }
+            auto set_clock = [&](NetInfo *net, int period, const char *what) {
+                if (net->clkconstr && (net->clkconstr->period.minDelay() != period ||
+                                       net->clkconstr->period.maxDelay() != period))
+                    log_error("PLL '%s': conflicting clock constraint on %s'%s'.\n", ctx->nameOf(ci), what,
+                              ctx->nameOf(net));
+                net->clkconstr.reset(new ClockConstraint());
+                net->clkconstr->period = DelayPair(period);
+                net->clkconstr->high = DelayPair(period / 2);
+                net->clkconstr->low = DelayPair(period - period / 2);
+            };
+            int ref_period = ctx->getDelayFromNS(1.0e9 / double(req.ref_hz));
+            if (ref->driver.cell->getPort(id_PAD))
+                set_clock(ref->driver.cell->getPort(id_PAD), ref_period, "reference ");
+            set_clock(ref, ref_period, "reference ");
+            if (buffered_ref)
+                set_clock(buffered_ref, ref_period, "reference ");
+            for (int i = 0; i < clocks; ++i) {
+                if (!buffers[i])
+                    continue;
+                double hz = sol.outputs[i].achieved_hz.to_double();
+                int period = ctx->getDelayFromNS(1.0e9 / hz);
+                set_clock(outputs[i], period, "");
+                if (buffers[i]->getPort(id_Q))
+                    set_clock(buffers[i]->getPort(id_Q), period, "");
+                if (sol.fractional || hz != double(req.outputs[i].hz))
+                    log_info("PLL '%s': %s, output %d asked %.6f Hz, achieved %.9f Hz (%.9g ppm).\n", ctx->nameOf(ci),
+                             sol.fractional ? "fractional-N" : "integer", i, double(req.outputs[i].hz), hz,
+                             (hz / double(req.outputs[i].hz) - 1.0) * 1.0e6);
+            }
+            WireId pad = ctx->getBelPinWire(ref->driver.cell->bel, ref->driver.port);
+            std::vector<BelId> candidates;
+            for (const auto &candidate : ctx->pll_clock_bels)
+                candidates.push_back(candidate.first);
+            std::sort(candidates.begin(), candidates.end(), [&](BelId a, BelId b) {
+                int ra = site_rank(a), rb = site_rank(b);
+                return ra != rb ? ra < rb : a < b;
+            });
+            bool reachable = false;
+            for (BelId candidate : candidates)
+                reachable |= ctx->pll_ref_select.count(PipId(pad.node, ctx->getBelPinWire(candidate, id_refclk).node)) > 0;
+            if (!reachable)
+                log_error("PLL '%s': the reference pin '%s' has no dedicated clock path to an FPLL (a reference from "
+                          "the global or the fabric's routing is not supported).\n",
+                          ctx->nameOf(ci), str_or_default(ref->driver.cell->attrs, id_LOC, "?").c_str());
+            BelId chosen;
+            std::vector<int> counters;
+            for (BelId candidate : candidates) {
+                WireId dst = ctx->getBelPinWire(candidate, id_refclk);
+                if (!ctx->pll_ref_select.count(PipId(pad.node, dst.node)) || !ctx->checkBelAvail(candidate))
+                    continue;
+                const auto &links = ctx->pll_clock_bels.at(candidate);
+                std::vector<int> assign(clocks, -1);
+                std::vector<BelId> taken;
+                auto try_lane = [&](int counter, int lane) -> BelId {
+                    for (BelId clock : links[counter])
+                        if (ctx->bel_data(clock).block_index == lane && ctx->checkBelAvail(clock) &&
+                            std::find(taken.begin(), taken.end(), clock) == taken.end())
+                            return clock;
+                    return BelId();
+                };
+                bool available = true;
+                std::vector<std::pair<CellInfo *, BelId>> binds;
+                for (int i = 0; i < clocks && available; ++i) {
+                    if (!buffers[i])
+                        continue;
+                    BelId lane;
+                    for (int counter : counter_order) {
+                        if (std::find(assign.begin(), assign.end(), counter) != assign.end())
+                            continue;
+                        lane = try_lane(counter, preferred_lane(counter));
+                        for (int l : lane_order)
+                            if (lane == BelId())
+                                lane = try_lane(counter, l);
+                        if (lane != BelId()) {
+                            assign[i] = counter;
+                            break;
+                        }
+                    }
+                    if (lane == BelId())
+                        available = false;
+                    else {
+                        taken.push_back(lane);
+                        binds.emplace_back(buffers[i], lane);
+                    }
+                }
+                if (!available)
+                    continue;
+                // the outputs with no load last: they must not take a counter a used output needs
+                for (int i = 0; i < clocks; ++i) {
+                    if (buffers[i])
+                        continue;
+                    for (int counter : counter_order)
+                        if (std::find(assign.begin(), assign.end(), counter) == assign.end()) {
+                            assign[i] = counter;
+                            break;
+                        }
+                    NPNR_ASSERT(assign[i] != -1);
+                }
+                chosen = candidate;
+                counters = assign;
+                ctx->bindBel(chosen, ci, STRENGTH_LOCKED);
+                for (auto &bind : binds)
+                    ctx->bindBel(bind.second, bind.first, STRENGTH_LOCKED);
+                break;
+            }
+            if (chosen == BelId())
+                log_error("PLL '%s': no FPLL left with clock buffers for its outputs.\n", ctx->nameOf(ci));
+            std::string counter_list;
+            for (int i = 0; i < clocks; ++i) {
+                ci->pin_data[mistral_pll_output_port(ctx, ci, i)].bel_pins = {ctx->idf("C%d", counters[i])};
+                counter_list += (i ? "," : "") + std::to_string(counters[i]);
+            }
+            ci->attrs[ctx->id("MISTRAL_PLL_COUNTERS")] = counter_list;
+            log_info("PLL '%s': %.6f MHz -> VCO %.6f MHz, %s, M=%d N=%d%s, counters C%s, bel %s\n", ctx->nameOf(ci),
+                     req.ref_hz / 1.0e6, sol.vco_hz.to_double() / 1.0e6, sol.fractional ? "fractional-N" : "integer",
+                     sol.m, sol.n, sol.fractional ? (" K=" + std::to_string(sol.k)).c_str() : "",
+                     counter_list.c_str(), ctx->nameOfBel(chosen));
+        }
+    }
+
     void run()
     {
         init_constant_nets();
         pack_constants();
         pack_io();
+        setup_plls();
         constrain_carries();
         constrain_lutram();
         setup_m10ks();

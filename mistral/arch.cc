@@ -125,6 +125,8 @@ Arch::Arch(ArchArgs args)
     for (auto m10k_pos : cyclonev->m10k_get_pos())
         create_m10k(CycloneV::pos2x(m10k_pos), CycloneV::pos2y(m10k_pos));
 
+    create_plls();
+
     // This import takes about 5s, perhaps long term we can speed it up, e.g. defer to Mistral more...
     log_info("Initialising routing graph...\n");
     int pip_count = 0;
@@ -191,6 +193,14 @@ bool Arch::isBelLocationValid(BelId bel, bool explain_invalid) const
     } else if (data.type == id_MISTRAL_FF) {
         return is_alm_legal(data.lab_data.lab, data.lab_data.alm) && check_lab_input_count(data.lab_data.lab) &&
                is_lab_ctrlset_legal(data.lab_data.lab) && check_mlab_groups(data.lab_data.lab);
+    } else if (data.type.in(id_MISTRAL_CLKENA, id_MISTRAL_CLKENA_PLL) && data.block_index != 2 && data.bound) {
+        // a PLL's lane: its buffer's input a PLL's counter with an edge to it
+        auto input = data.bound->getPort(id_A);
+        if (!input || !input->driver.cell || input->driver.cell->type != id_altera_pll ||
+            input->driver.cell->bel == BelId())
+            return false;
+        WireId source = pll_output_wire(input->driver.cell, input->driver.port);
+        return source != WireId() && pll_clock_select.count(PipId(source.node, getBelPinWire(bel, id_A).node));
     }
     return true;
 }
@@ -289,6 +299,8 @@ bool Arch::isValidBelForCellType(IdString cell_type, BelId bel) const
         return is_io_cell(cell_type);
     else if (bel_type == id_MISTRAL_CLKENA)
         return is_clkbuf_cell(cell_type);
+    else if (bel_type == id_MISTRAL_CLKENA_PLL)
+        return false; // a PLL's lanes: bound by the PLL packer, never offered to the placer
     else
         return bel_type == cell_type;
 }
@@ -412,6 +424,18 @@ void Arch::assign_default_pinmap(CellInfo *cell)
 {
     if (cell->type == id_MISTRAL_M10K)
         return; // M10Ks always have a custom pinmap
+    if (cell->type == id_altera_pll && cell->attrs.count(id("MISTRAL_PLL_COUNTERS"))) {
+        // the packer's counters of the outputs, after a JSON reload
+        std::string list = cell->attrs.at(id("MISTRAL_PLL_COUNTERS")).as_string();
+        int index = 0;
+        for (size_t start = 0; start < list.size(); ++index) {
+            size_t comma = list.find(',', start);
+            IdString port = (index == 0 && cell->ports.count(id_outclk)) ? id_outclk : idf("outclk[%d]", index);
+            if (cell->pin_data[port].bel_pins.empty())
+                cell->pin_data[port].bel_pins = {idf("C%s", list.substr(start, comma - start).c_str())};
+            start = comma == std::string::npos ? list.size() : comma + 1;
+        }
+    }
     for (auto &port : cell->ports) {
         auto &pinmap = cell->pin_data[port.first].bel_pins;
         if (!pinmap.empty())
