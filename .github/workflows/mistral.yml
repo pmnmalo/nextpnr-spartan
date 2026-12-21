@@ -72,7 +72,9 @@ jobs:
       - name: Mistral's LAB and MLAB clock fields where Ravenslofty/mistral#24 put them (pmnmalo/Silinx#9218)
         run: |
           # each clock's select and inversion at the addresses DeanoC measured on a DE10-Nano (DeanoC/mistral's
-          # tests/lab-clock-neg.v); upstream's tables had them swapped, and a falling-edge flip-flop got no clock
+          # tests/lab-clock-neg.v); upstream's tables had them swapped, and a flip-flop whose clock nextpnr inverts in its LAB
+          # (an inverter folded into it) got no clock. Yosys's synth_intel_alm leaves none: it inverts a clock ahead of the
+          # clock buffer it puts on every clock, so no design of it can test this through the .rbf; the tables are checked
           check() { grep -Eq "^g $2 +$3 +$4\$" "mistral-src/data/$1-mux.txt" || { echo "$1: $2 not at $4"; exit 1; }; }
           check lab clk0_sel 'm:1' 6.45;  check lab clk0_inv b- 10.44
           check lab clk1_sel 'm:1' 6.43;  check lab clk1_inv b- 10.43
