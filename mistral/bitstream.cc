@@ -17,6 +17,7 @@
  *
  */
 
+#include <cctype>
 #include "log.h"
 #include "nextpnr.h"
 #include "pll_cell.h"
@@ -86,14 +87,73 @@ struct MistralBitgen
         }
     }
 
+    // An I/O cell's QSF assignment (WEAK_PULL_UP_RESISTOR, IO_STANDARD, CURRENT_STRENGTH_NEW), as Quartus writes it:
+    // upper case, blanks and quotes left out ("3.3-V LVTTL" -> 3.3-VLVTTL); its default when it has none
+    static std::string io_setting(const CellInfo *ci, const char *name, const std::string &def, Context *ctx)
+    {
+        auto found = ci->attrs.find(ctx->id(name));
+        if (found == ci->attrs.end())
+            return def;
+        std::string v;
+        for (char c : found->second.as_string())
+            if (c != ' ' && c != '"')
+                v += std::toupper((unsigned char)c);
+        return v;
+    }
+
+    // The drive strengths of Mistral's gpio-mux table an output's 3.3 V I/O standard and current strength take
+    // (pmnmalo/Silinx#9320), the first the pin's GPIO block takes being set. The table's two variants of the block (its
+    // pram's bit 24) name the same bits otherwise: c0300 is 3.3-V LVTTL 16 mA in one, 8 mA in the other, LVCMOS 2 mA in
+    // both; 80200 (LVTTL 8 mA) is only in the first, 40100 (LVTTL 4 mA) in both. Empty: not one Mistral documents.
+    static std::vector<CycloneV::bmux_type_t> drive_strengths(const std::string &standard, const std::string &ma, bool asked)
+    {
+        if (standard == "3.3-VLVTTL") {
+            if (ma == "4MA")
+                return {CycloneV::V3P3_LVTTL_4MA};
+            if (ma == "8MA")
+                return {CycloneV::V3P3_LVTTL_8MA, CycloneV::V3P3_LVTTL_8MA_LVCMOS_2MA};
+            if (ma == "16MA")   // (the bits of 16 mA where the block names them so; unasked, the same bits elsewhere)
+                return asked ? std::vector<CycloneV::bmux_type_t>{CycloneV::V3P3_LVTTL_16MA_LVCMOS_2MA}
+                             : std::vector<CycloneV::bmux_type_t>{CycloneV::V3P3_LVTTL_16MA_LVCMOS_2MA, CycloneV::V3P3_LVTTL_8MA_LVCMOS_2MA};
+        }
+        if (standard == "3.3-VLVCMOS" && ma == "2MA")
+            return {CycloneV::V3P3_LVTTL_16MA_LVCMOS_2MA, CycloneV::V3P3_LVTTL_8MA_LVCMOS_2MA};
+        return {};
+    }
+
     void write_io_cell(CellInfo *ci, int x, int y, int bi)
     {
         bool is_output = (ci->type == id_MISTRAL_OB || (ci->type == id_MISTRAL_IO && ci->getPort(id_OE) != nullptr));
         auto pos = CycloneV::xy2pos(x, y);
-        // TODO: configurable pull, IO standard, etc
-        cv->bmux_b_set(CycloneV::GPIO, pos, CycloneV::USE_WEAK_PULLUP, bi, false);
+        // (the weak pull-up, a plain bit of each pin, pmnmalo/Silinx#9320)
+        std::string pull = io_setting(ci, "WEAK_PULL_UP_RESISTOR", "OFF", ctx);
+        if (pull != "ON" && pull != "OFF")
+            log_error("IO '%s': WEAK_PULL_UP_RESISTOR is ON or OFF, not '%s'.\n", ctx->nameOf(ci), pull.c_str());
+        cv->bmux_b_set(CycloneV::GPIO, pos, CycloneV::USE_WEAK_PULLUP, bi, pull == "ON");
+        std::string standard = io_setting(ci, "IO_STANDARD", "3.3-VLVTTL", ctx);
+        if (standard != "3.3-VLVTTL" && standard != "3.3-VLVCMOS")
+            log_warning("IO '%s': IO_STANDARD '%s' is not applied: the pin is built as 3.3-V LVTTL (Mistral documents the "
+                        "drive strengths of 3.3 V standards only, and the bank's VCCIO is the board's).\n",
+                        ctx->nameOf(ci), standard.c_str());
         if (is_output) {
-            cv->bmux_m_set(CycloneV::GPIO, pos, CycloneV::DRIVE_STRENGTH, bi, CycloneV::V3P3_LVTTL_16MA_LVCMOS_2MA);
+            bool lvcmos = standard == "3.3-VLVCMOS";
+            std::string def = lvcmos ? "2MA" : "16MA", ma = io_setting(ci, "CURRENT_STRENGTH_NEW", def, ctx);
+            auto wanted = drive_strengths(lvcmos ? standard : "3.3-VLVTTL", ma, ma != def);
+            bool set = false;
+            for (auto s : wanted)
+                if ((set = cv->bmux_m_set(CycloneV::GPIO, pos, CycloneV::DRIVE_STRENGTH, bi, s)))
+                    break;
+            if (!set) {
+                log_warning("IO '%s': CURRENT_STRENGTH_NEW %s of %s is not applied: %s; the pin drives as 3.3-V LVTTL %s.\n",
+                            ctx->nameOf(ci), ma.c_str(), lvcmos ? "3.3-V LVCMOS" : "3.3-V LVTTL",
+                            wanted.empty() ? "Mistral documents no such drive strength" : "this pin's I/O block has none",
+                            "at its default strength");
+                for (auto s : drive_strengths("3.3-VLVTTL", "16MA", false))
+                    if ((set = cv->bmux_m_set(CycloneV::GPIO, pos, CycloneV::DRIVE_STRENGTH, bi, s)))
+                        break;
+                if (!set)
+                    log_error("IO '%s': no 3.3-V LVTTL drive strength in its I/O block's table.\n", ctx->nameOf(ci));
+            }
             cv->bmux_m_set(CycloneV::GPIO, pos, CycloneV::IOCSR_STD, bi, CycloneV::DIS);
 
             // Output gpios must also bypass things in the associated dqs

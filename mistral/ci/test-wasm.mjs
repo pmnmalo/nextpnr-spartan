@@ -8,7 +8,9 @@
 // dies and dieOf. pmnmalo/Silinx#5377.
 // A design's header may say `// boards: <board> …` (the others must fail with the message of its `// elsewhere: <text>`) and
 // `// rbf: <regular expression>` lines: given Mistral's mistral-cv, the .rbf decompiled by it must have a line matching each
-// (the PLLs' settings, pmnmalo/Silinx#9219).
+// (the PLLs' settings, pmnmalo/Silinx#9219), and `// rbf-not:` lines none may match; `// qsf: <assignment>` lines are added to
+// each board's QSF (a pin's I/O settings, pmnmalo/Silinx#9320). In an rbf line, {port} is that board's pin of the port (AA2 for
+// led[0] on the DE0-CV), as mistral-cv names a GPIO setting's pin.
 //   node test-wasm.mjs <package dir> <yosys package dir> [native nextpnr-mistral] [mistral-cv]
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,8 +29,11 @@ const BOARDS = {
   'de1-soc': { part: '5CSEMA5F31C6', clk: 'PIN_AF14', sw: ['PIN_AB12', 'PIN_AC12', 'PIN_AF9', 'PIN_AF10'], led: ['PIN_V16', 'PIN_W16', 'PIN_V17', 'PIN_V18'] },
   'de10-nano': { part: '5CSEBA6U23I7', clk: 'PIN_V11', sw: ['PIN_Y24', 'PIN_W24', 'PIN_W21', 'PIN_W20'], led: ['PIN_W15', 'PIN_AA24', 'PIN_V16', 'PIN_V15'] },
 };
-const qsf = (b, src) => [['clk', b.clk], ...b.led.map((p, i) => [`led[${i}]`, p]), ...(/\bsw\b/.test(src) ? b.sw.map((p, i) => [`sw[${i}]`, p]) : [])]
-  .map(([n, p]) => `set_location_assignment ${p} -to ${n}\nset_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ${n}\n`).join('');
+const pins = (b, src) => [['clk', b.clk], ...b.led.map((p, i) => [`led[${i}]`, p]), ...(/\bsw\b/.test(src) ? b.sw.map((p, i) => [`sw[${i}]`, p]) : [])];
+const extra = src => [...src.matchAll(/^\/\/ qsf: (.+)$/gm)].map(m => `${m[1].trim()}\n`).join('');
+const qsf = (b, src) => pins(b, src).map(([n, p]) => `set_location_assignment ${p} -to ${n}\nset_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ${n}\n`).join('') + extra(src);
+// an rbf line's regular expression on a board: {port} its pin (mistral-cv's name, PIN_ left out)
+const onBoard = (b, src, re) => new RegExp(re.replace(/\{([\w[\]]+)\}/g, (m, n) => (pins(b, src).find(([x]) => x === n)?.[1] ?? m).replace(/^PIN_/, '')));
 
 const text = bytes => (bytes ? new TextDecoder().decode(bytes) : '');
 const diffBytes = (a, b) => { let n = Math.abs(a.length - b.length); for (let i = 0; i < Math.min(a.length, b.length); i++) n += a[i] !== b[i]; return n; };
@@ -50,7 +55,7 @@ for (const file of fs.readdirSync(tests).filter(f => f.endsWith('.v')).sort()) {
   const netlist = syn['design.json'];
   console.log(`${name}: synthesised (${((Date.now() - t0y) / 1000).toFixed(1)} s)`);
   const only = src.match(/^\/\/ boards: (.+)$/m)?.[1].trim().split(/\s+/), elsewhere = src.match(/^\/\/ elsewhere: (.+)$/m)?.[1].trim();
-  const expected = [...src.matchAll(/^\/\/ rbf: (.+)$/gm)].map(m => new RegExp(m[1].trim()));
+  const expected = [...src.matchAll(/^\/\/ rbf: (.+)$/gm)].map(m => m[1].trim()), absent = [...src.matchAll(/^\/\/ rbf-not: (.+)$/gm)].map(m => m[1].trim());
   for (const [board, b] of Object.entries(BOARDS)) {
     const what = `${name} on ${board} (${b.part})`, constraints = qsf(b, src);
     if (only && !only.includes(board)) {
@@ -112,16 +117,18 @@ for (const file of fs.readdirSync(tests).filter(f => f.endsWith('.v')).sort()) {
         message += `, the native build failed: ${String(e.stderr ?? e.message).split('\n').filter(l => /ERROR/.test(l)).join(' ')}`;
       }
     }
-    if (ok && expected.length && mistralCv) {
+    if (ok && (expected.length || absent.length) && mistralCv) {
       // the .rbf decompiled by Mistral's own tool: each setting expected there
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mistral-cv-'));
       fs.writeFileSync(path.join(dir, 'design.rbf'), rbf);
       const run = spawnSync(mistralCv, ['decomp', b.part, 'design.rbf', 'design.bt'], { cwd: dir, encoding: 'utf8' });
       const lines = run.status === 0 ? fs.readFileSync(path.join(dir, 'design.bt'), 'utf8').split('\n') : [];
-      const missing = expected.filter(re => !lines.some(l => re.test(l)));
-      ok = run.status === 0 && missing.length === 0;
-      message += run.status !== 0 ? `, mistral-cv failed: ${run.stderr.trim()}` : missing.length ? `, NOT in the decompiled .rbf: ${missing.join(' ')}` : `, its ${expected.length} settings in the decompiled .rbf`;
-      if (!ok || process.env.MISTRAL_SHOW_PLL) console.log(lines.filter(l => /^s (FPLL|CMUX)/.test(l)).join('\n'));
+      const missing = expected.map(re => onBoard(b, src, re)).filter(re => !lines.some(l => re.test(l)));
+      const there = absent.map(re => onBoard(b, src, re)).filter(re => lines.some(l => re.test(l)));
+      ok = run.status === 0 && missing.length === 0 && there.length === 0;
+      message += run.status !== 0 ? `, mistral-cv failed: ${run.stderr.trim()}` : missing.length ? `, NOT in the decompiled .rbf: ${missing.join(' ')}`
+        : there.length ? `, in the decompiled .rbf against its rbf-not: ${there.join(' ')}` : `, its ${expected.length + absent.length} settings checked in the decompiled .rbf`;
+      if (!ok || process.env.MISTRAL_SHOW_PLL) console.log(lines.filter(l => /^s (FPLL|CMUX)/.test(l) || /^s GPIO.*(DRIVE_STRENGTH|USE_WEAK_PULLUP)/.test(l)).join('\n'));
     }
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${message} (${secs} s, peak rss ${rss} MiB)`);
     if (!ok) console.log(log.split('\n').filter(l => /ERROR|Warning/.test(l)).slice(0, 10).join('\n'));
