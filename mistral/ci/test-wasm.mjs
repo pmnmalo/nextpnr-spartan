@@ -59,7 +59,8 @@ for (const file of fs.readdirSync(tests).filter(f => f.endsWith('.v')).sort()) {
       try {
         await runNextpnrMistral(['--device', b.part, '--json', 'design.json', '--qsf', 'design.qsf', '--rbf', 'design.rbf'],
           { ...await data(b.part), 'design.json': netlist, 'design.qsf': constraints }, { stdout: x => { log += text(x); }, stderr: x => { log += text(x); }, decodeASCII: false });
-      } catch (e) { refused = e instanceof Exit; }
+      } catch { refused = true; }   // (an Exit, or no .rbf to read back)
+      refused &&= /ERROR/.test(log);
       const ok = refused && (!elsewhere || log.includes(elsewhere));
       console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${refused ? 'refused' : 'NOT refused'}${elsewhere ? `, ${log.includes(elsewhere) ? 'its message' : 'NOT its message'}` : ''}`);
       failed ||= !ok;
