@@ -69,6 +69,18 @@ jobs:
             -DBUILD_GUI=OFF -DBUILD_PYTHON=OFF > native-configure.log 2>&1 || { tail -30 native-configure.log; exit 1; }
           cmake --build native-build -j "$(nproc)" --target nextpnr-mistral > native-build.log 2>&1 || { grep -E "error" -A3 native-build.log | head -40; exit 1; }
           ls -la native-build/nextpnr-mistral
+      - name: Mistral's LAB and MLAB clock fields where Ravenslofty/mistral#24 put them (pmnmalo/Silinx#9218)
+        run: |
+          # each clock's select and inversion at the addresses DeanoC measured on a DE10-Nano (DeanoC/mistral's
+          # tests/lab-clock-neg.v); upstream's tables had them swapped, and a falling-edge flip-flop got no clock
+          check() { grep -Eq "^g $2 +$3 +$4\$" "mistral-src/data/$1-mux.txt" || { echo "$1: $2 not at $4"; exit 1; }; }
+          check lab clk0_sel 'm:1' 6.45;  check lab clk0_inv b- 10.44
+          check lab clk1_sel 'm:1' 6.43;  check lab clk1_inv b- 10.43
+          check lab clk2_sel 'm:1' 6.41;  check lab clk2_inv b- 10.41
+          check mlab clk0_sel 'm:1' 2.45; check mlab clk0_inv b- 3.44
+          check mlab clk1_sel 'm:1' 2.43; check mlab clk1_inv b- 3.43
+          check mlab clk2_sel 'm:1' 2.41; check mlab clk2_inv b- 3.41
+          echo "the LAB and MLAB clock fields where they belong"
       - name: The PLL solver against Quartus's choices (pmnmalo/Silinx#9219)
         run: |
           for t in solver_config solver_cases; do
