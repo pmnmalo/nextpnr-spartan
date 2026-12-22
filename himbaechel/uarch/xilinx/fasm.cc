@@ -871,9 +871,13 @@ struct FasmBackend
                     write_bit("LVCMOS15_SSTL15.DRIVE.I16_I_FIXED");
                 else if (iostandard == "LVCMOS18" && (drive == 12 || drive == 8))
                     write_bit("LVCMOS18.DRIVE.I12_I8");
-                else if ((iostandard == "LVCMOS33" && drive == 16) || (iostandard == "LVTTL" && drive == 16))
+                // Project X-Ray joins the names of the pairs with the same bits: I12_I16 is LVCMOS33 at 12 mA (every
+                // output of Vivado's own bitstream at the default drive, prjxray-db's artix7/harness/basys3/swbut) and
+                // LVTTL at 16, I12_I8 is LVCMOS33 at 8 and LVTTL at 12 or 8; LVCMOS33 at 16 is a feature of its own,
+                // LVCMOS33.DRIVE.I16, the last branch's (pmnmalo/Silinx#9385)
+                else if ((iostandard == "LVCMOS33" && drive == 12) || (iostandard == "LVTTL" && drive == 16))
                     write_bit("LVCMOS33_LVTTL.DRIVE.I12_I16");
-                else if ((iostandard == "LVCMOS33" && (drive == 8 || drive == 12)) ||
+                else if ((iostandard == "LVCMOS33" && drive == 8) ||
                          (iostandard == "LVTTL" && (drive == 8 || drive == 12)))
                     write_bit("LVCMOS33_LVTTL.DRIVE.I12_I8");
                 else if ((iostandard == "LVCMOS33" && drive == 4) || (iostandard == "LVTTL" && drive == 4))

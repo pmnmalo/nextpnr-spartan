@@ -218,7 +218,7 @@ struct XC7Packer : public XilinxPacker
 
   private:
     unsigned walk_dsp(CellInfo *root, CellInfo *ci, int constr_z);
-    void check_valid_pad(CellInfo *ci, std::string type);
+    void check_valid_pad(CellInfo *ci, std::string tile_type);
 };
 
 NEXTPNR_NAMESPACE_END

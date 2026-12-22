@@ -456,11 +456,13 @@ void XC7Packer::pack_io()
         std::string type = ci->type.str(ctx);
         if (type != "PAD")
             continue;
-        check_valid_pad(ci, type);
+        // (the bank's kind is the pad's tile's: the cell's type is PAD in either, pmnmalo/Silinx#9385)
+        BelId bel = ctx->getBelByNameStr(ci->attrs.at(id_BEL).as_string());
+        check_valid_pad(ci, ctx->get_tile_type(bel.tile).str(ctx));
     }
 }
 
-void XC7Packer::check_valid_pad(CellInfo *ci, std::string type)
+void XC7Packer::check_valid_pad(CellInfo *ci, std::string tile_type)
 {
     auto iostandard_id = id_IOSTANDARD;
     auto iostandard_attr = ci->attrs.find(iostandard_id);
@@ -476,7 +478,7 @@ void XC7Packer::check_valid_pad(CellInfo *ci, std::string type)
         return;
     auto drive = int_or_default(ci->attrs, id_DRIVE, 0);
 
-    bool is_iob33 = boost::starts_with(type, "IOB33");
+    bool is_iob33 = !boost::starts_with(tile_type, "RIOB18");
     if (is_iob33) {
         if (drive == 4 || drive == 8 || drive == 12)
             return;

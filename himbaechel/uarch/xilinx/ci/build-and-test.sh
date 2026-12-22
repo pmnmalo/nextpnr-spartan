@@ -170,4 +170,22 @@ else
     echo "FAIL stopwatch-zynq: fasm2frames: $(grep -v '^  ' "$out.frames.err" | tail -2)"; failed=1
   else echo "ok   stopwatch-zynq: $zpart, $fmax MHz, no hold violation, the largest clock skew ${skew} ns${xray:+, its FASM through fasm2frames}"; fi
 fi
+# the drive strengths (pmnmalo/Silinx#9385): blinky with an output at each one of LVCMOS33 and LVTTL, each one's feature in
+# the FASM Project X-Ray's of its standard and drive, accepted by fasm2frames; a drive the high-range banks do not have, refused
+out="$build/blinky-drive"
+gunzip -c "$uarch/tests/blinky.json.gz" > "$out.json"
+sed 's/DRIVE 24/DRIVE 2/' "$uarch/tests/blinky-drive.xdc" > "$out-2.xdc"
+if ! "$build/nextpnr-himbaechel-xilinx" --device $part --chipdb "$build/share/himbaechel/xilinx/chipdb-xc7a50t.bin" \
+     --json "$out.json" -o xdc="$uarch/tests/blinky-drive.xdc" -o fasm="$out.fasm" --router router1 --seed 1 > "$out.log" 2>&1; then
+  echo "FAIL blinky-drive: nextpnr failed"; grep -E "ERROR" "$out.log" | head -5; failed=1
+elif ! drives=$(python3 "$uarch/ci/drive-features.py" "$db/artix7/$part/package_pins.csv" "$uarch/tests/blinky-drive.xdc" "$out.fasm"); then
+  echo "FAIL blinky-drive:"; echo "$drives"; failed=1
+elif [[ -n "$xray" ]] && ! python3 "$xray/utils/fasm2frames.py" --part $part --db-root "$db/artix7" "$out.fasm" "$out.frames" 2> "$out.frames.err"; then
+  echo "FAIL blinky-drive: fasm2frames: $(grep -v '^  ' "$out.frames.err" | tail -2)"; failed=1
+elif "$build/nextpnr-himbaechel-xilinx" --device $part --chipdb "$build/share/himbaechel/xilinx/chipdb-xc7a50t.bin" \
+     --json "$out.json" -o xdc="$out-2.xdc" -o fasm="$out-2.fasm" --router router1 --seed 1 > "$out-2.log" 2>&1; then
+  echo "FAIL blinky-drive: 2 mA accepted"; failed=1
+elif ! grep -q "unsupported DRIVE strength 2 for port" "$out-2.log"; then
+  echo "FAIL blinky-drive: 2 mA refused for another reason"; grep -E "ERROR" "$out-2.log" | head -3; failed=1
+else echo "ok   blinky-drive: $drives, 2 mA refused"; fi
 exit $failed
