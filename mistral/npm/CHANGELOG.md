@@ -4,6 +4,14 @@ Each version is the fork's tag `mistral-v<version>`, its GitHub release (the pac
 changes are written here before it is tagged. Before 1.0.0 a minor version may change the interface the
 [README](README.md) describes.
 
+## 0.4.0
+
+- The PLLs on the DE1-SoC's 5CSEMA5F31C6 and the DE0-CV's 5CEBA4F23C7 too (pmnmalo/Silinx#9219), as on the 5CSEBA6U23I7. Their
+  settings were compared with those of bitstreams Quartus Prime 17 to 23 made for these parts, published with their projects: the solver
+  gives the same for every PLL it has an answer for (23 and 16), and each output's clock mux and input are those the build writes. On the
+  5CEBA4's die (the e50f) the auxiliary bandgap Quartus powers down is at the FPLL (0, 37); on the sx120f's at (0, 73), as
+  before. Not yet run on a board. The 5CSEBA6U23I7's `.rbf` files do not change.
+
 ## 0.3.0
 
 - A pin's I/O settings from the QSF (pmnmalo/Silinx#9320), every pin having been built with its weak pull-up off and at 3.3-V

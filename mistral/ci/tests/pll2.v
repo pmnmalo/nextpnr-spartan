@@ -1,11 +1,9 @@
 // A PLL with two outputs (pmnmalo/Silinx#9219): 100 MHz and 25 MHz from the board's 50 MHz, one VCO, a counter on each
 // clock, the PLL's reset from a switch. Two of the FPLL's counters enabled, two clock buffers on the PLL's outputs.
-// boards: de10-nano
-// elsewhere: PLLs are supported on the 5CSEBA6U23I7 only
 // rbf: ^s FPLL\.\d+\.\d+:C6_COUT_EN 1$
 // rbf: ^s FPLL\.\d+\.\d+:C7_COUT_EN 1$
 // rbf: ^s FPLL\.\d+\.\d+:FPLL_ENABLE 1$
-// rbf: ^s FPLL\.000\.073:PL_AUX_BG_POWERDOWN 1$
+// rbf: ^s FPLL\.{auxbg}:PL_AUX_BG_POWERDOWN 1$
 module top(input clk, input [3:0] sw, output [3:0] led);
   wire [1:0] clocks;
   wire locked;

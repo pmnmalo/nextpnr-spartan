@@ -11,7 +11,8 @@
 // (the PLLs' settings, pmnmalo/Silinx#9219), and `// rbf-not:` lines none may match; `// qsf: <assignment>` lines are added to
 // each board's QSF (a pin's I/O settings, pmnmalo/Silinx#9320), and `// warning: <text>` lines are every warning nextpnr may give
 // of an I/O setting, one each, a warning with none of them failing. In an rbf line, {port} is that board's pin of the port (AA2 for
-// led[0] on the DE0-CV), as mistral-cv names a GPIO setting's pin.
+// led[0] on the DE0-CV), as mistral-cv names a GPIO setting's pin, and {auxbg} the FPLL of its die where Quartus powers down the
+// auxiliary bandgap. A PLL on a part not compared with Quartus (the 5CEBA2F17C7) must be refused.
 //   node test-wasm.mjs <package dir> <yosys package dir> [native nextpnr-mistral] [mistral-cv]
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,15 +27,15 @@ let failed = false;
 console.log(`@silinx/nextpnr-mistral ${version}; dies ${dies.join(', ')}`);
 
 const BOARDS = {
-  'de0-cv': { part: '5CEBA4F23C7', clk: 'PIN_M9', sw: ['PIN_U13', 'PIN_V13', 'PIN_T13', 'PIN_T12'], led: ['PIN_AA2', 'PIN_AA1', 'PIN_W2', 'PIN_Y3'] },
-  'de1-soc': { part: '5CSEMA5F31C6', clk: 'PIN_AF14', sw: ['PIN_AB12', 'PIN_AC12', 'PIN_AF9', 'PIN_AF10'], led: ['PIN_V16', 'PIN_W16', 'PIN_V17', 'PIN_V18'] },
-  'de10-nano': { part: '5CSEBA6U23I7', clk: 'PIN_V11', sw: ['PIN_Y24', 'PIN_W24', 'PIN_W21', 'PIN_W20'], led: ['PIN_W15', 'PIN_AA24', 'PIN_V16', 'PIN_V15'] },
+  'de0-cv': { part: '5CEBA4F23C7', auxbg: '000.037', clk: 'PIN_M9', sw: ['PIN_U13', 'PIN_V13', 'PIN_T13', 'PIN_T12'], led: ['PIN_AA2', 'PIN_AA1', 'PIN_W2', 'PIN_Y3'] },
+  'de1-soc': { part: '5CSEMA5F31C6', auxbg: '000.073', clk: 'PIN_AF14', sw: ['PIN_AB12', 'PIN_AC12', 'PIN_AF9', 'PIN_AF10'], led: ['PIN_V16', 'PIN_W16', 'PIN_V17', 'PIN_V18'] },
+  'de10-nano': { part: '5CSEBA6U23I7', auxbg: '000.073', clk: 'PIN_V11', sw: ['PIN_Y24', 'PIN_W24', 'PIN_W21', 'PIN_W20'], led: ['PIN_W15', 'PIN_AA24', 'PIN_V16', 'PIN_V15'] },
 };
 const pins = (b, src) => [['clk', b.clk], ...b.led.map((p, i) => [`led[${i}]`, p]), ...(/\bsw\b/.test(src) ? b.sw.map((p, i) => [`sw[${i}]`, p]) : [])];
 const extra = src => [...src.matchAll(/^\/\/ qsf: (.+)$/gm)].map(m => `${m[1].trim()}\n`).join('');
 const qsf = (b, src) => pins(b, src).map(([n, p]) => `set_location_assignment ${p} -to ${n}\nset_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ${n}\n`).join('') + extra(src);
 // an rbf line's regular expression on a board: {port} its pin (mistral-cv's name, PIN_ left out)
-const onBoard = (b, src, re) => new RegExp(re.replace(/\{([\w[\]]+)\}/g, (m, n) => (pins(b, src).find(([x]) => x === n)?.[1] ?? m).replace(/^PIN_/, '')));
+const onBoard = (b, src, re) => new RegExp(re.replace(/\{([\w[\]]+)\}/g, (m, n) => (n === 'auxbg' ? b.auxbg.replace('.', '\\.') : pins(b, src).find(([x]) => x === n)?.[1] ?? m).replace(/^PIN_/, '')));
 
 const text = bytes => (bytes ? new TextDecoder().decode(bytes) : '');
 const diffBytes = (a, b) => { let n = Math.abs(a.length - b.length); for (let i = 0; i < Math.min(a.length, b.length); i++) n += a[i] !== b[i]; return n; };
@@ -144,6 +145,20 @@ for (const file of fs.readdirSync(tests).filter(f => f.endsWith('.v')).sort()) {
     failed ||= !ok;
   }
 }
+// a PLL on a part whose settings were not compared with Quartus's: refused, with its message
+{
+  const src = fs.readFileSync(path.join(tests, 'pll.v'), 'utf8'), part = '5CEBA2F17C7';
+  const netlist = (await runYosys(['-q', '-p', 'read_verilog design.v; synth_intel_alm -family cyclonev -top top; write_json design.json'], { 'design.v': src }, { stdout: null, stderr: null }))['design.json'];
+  let log = '', refused = false;
+  try {
+    await runNextpnrMistral(['--device', part, '--json', 'design.json', '--rbf', 'design.rbf'], { ...await data(part), 'design.json': netlist },
+      { stdout: x => { log += text(x); }, stderr: x => { log += text(x); }, decodeASCII: false });
+  } catch { refused = true; }
+  const ok = refused && log.includes(`PLLs are supported on the 5CSEBA6U23I7, the 5CSEMA5F31C6 and the 5CEBA4F23C7 only`) && log.includes(`not on ${part}`);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} a PLL on the ${part}: ${ok ? 'refused, its message' : log.split('\n').filter(l => /ERROR/.test(l)).join(' ') || 'NOT refused'}`);
+  failed ||= !ok;
+}
+
 // the package's dies, each file there; dieOf's parts
 for (const d of dies) {
   const part = Object.values(BOARDS).find(b => dieOf(b.part) === d)?.part;

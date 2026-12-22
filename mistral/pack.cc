@@ -554,9 +554,12 @@ struct MistralPacker
             return pll_source_key(ctx, a) < pll_source_key(ctx, b);
         });
         for (CellInfo *ci : plls) {
-            if (ctx->args.device != "5CSEBA6U23I7")
-                log_error("PLL '%s': PLLs are supported on the 5CSEBA6U23I7 only (the device whose PLL settings were "
-                          "measured against Quartus), not on %s.\n",
+            // the devices whose PLL settings were compared with Quartus's: the DE10-Nano's, on which the solver was
+            // measured, and the DE1-SoC's (the same die) and the DE0-CV's, from bitstreams Quartus 17 to 23 made
+            if (ctx->args.device != "5CSEBA6U23I7" && ctx->args.device != "5CSEMA5F31C6" &&
+                ctx->args.device != "5CEBA4F23C7")
+                log_error("PLL '%s': PLLs are supported on the 5CSEBA6U23I7, the 5CSEMA5F31C6 and the 5CEBA4F23C7 only "
+                          "(the devices whose PLL settings were compared with Quartus's), not on %s.\n",
                           ctx->nameOf(ci), ctx->args.device.c_str());
             MistralPllRequest req;
             std::string err = mistral_pll_parse(ctx, ci, req);

@@ -281,9 +281,15 @@ struct MistralBitgen
         flag(CycloneV::FPLL_ENABLE, true);
         // an active-high rst from the fabric: the routing's default bit; none (tied low): inverted, held inactive
         NPNR_ASSERT(cv->inv_set(find_rnode(CycloneV::FPLL, pos, CycloneV::NRESET0), ci->getPort(id_rst) == nullptr));
-        // Quartus powers down the unused auxiliary bandgap at the FPLL (0, 73) whenever a PLL is used, that one's
-        // included: without it the PLL never locked on a board (DeanoC/nextpnr's mistral/tests/pll/README.md)
-        NPNR_ASSERT(cv->bmux_b_set(CycloneV::FPLL, CycloneV::xy2pos(0, 73), CycloneV::PL_AUX_BG_POWERDOWN, 0, true));
+        // Quartus powers down the unused auxiliary bandgap at the die's top left FPLL, (0, 73) on the sx120f and (0, 37)
+        // on the e50f, whenever a PLL is used, that one's included: without it the PLL never locked on a board
+        // (DeanoC/nextpnr's mistral/tests/pll/README.md, on the sx120f)
+        int top = -1;
+        for (auto p : cv->fpll_get_pos())
+            if (CycloneV::pos2x(p) == 0)
+                top = std::max(top, int(CycloneV::pos2y(p)));
+        NPNR_ASSERT(top >= 0);
+        NPNR_ASSERT(cv->bmux_b_set(CycloneV::FPLL, CycloneV::xy2pos(0, top), CycloneV::PL_AUX_BG_POWERDOWN, 0, true));
     }
 
     void write_m10k_cell(CellInfo *ci, int x, int y, int bi)
