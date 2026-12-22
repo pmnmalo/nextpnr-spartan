@@ -20,7 +20,7 @@ if (NOT SILINX_DEVICES)
     message(FATAL_ERROR "Set SILINX_DEVICES to Silinx's packages/silinx-fpga/devices directory")
 endif()
 
-set(ALL_HIMBAECHEL_SPARTAN3E_DEVICES xc3s100e:cp132 xc3s250e:cp132 xc3s500e:fg320 xc3s1200e:fg320)
+set(ALL_HIMBAECHEL_SPARTAN3E_DEVICES xc3s100e:cp132 xc3s250e:cp132 xc3s500e:fg320 xc3s1200e:fg320 xc3s1600e:fg320)
 set(HIMBAECHEL_SPARTAN3E_DEVICES xc3s250e:cp132 CACHE STRING
     "Include support for these Spartan-3E devices (available: ${ALL_HIMBAECHEL_SPARTAN3E_DEVICES})")
 message(STATUS "Enabled Himbaechel-Spartan3E devices: ${HIMBAECHEL_SPARTAN3E_DEVICES}")

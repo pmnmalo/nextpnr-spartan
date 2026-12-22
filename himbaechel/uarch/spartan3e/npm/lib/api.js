@@ -20,7 +20,7 @@ export const commands = {
 export const version = VERSION;
 
 /** The devices whose chip databases the package has: their names (xc3s250e) as in the chip databases' file names. */
-export const devices = ['xc3s100e', 'xc3s250e', 'xc3s500e', 'xc3s1200e'];
+export const devices = ['xc3s100e', 'xc3s250e', 'xc3s500e', 'xc3s1200e', 'xc3s1600e'];
 
 /** The device of a part name (xc3s250ecp132-4 -> xc3s250e). */
 export function deviceOf(part) {
