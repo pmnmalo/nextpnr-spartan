@@ -149,9 +149,12 @@ for (const file of fs.readdirSync(tests).filter(f => f.endsWith('.v')).sort()) {
 {
   const src = fs.readFileSync(path.join(tests, 'pll.v'), 'utf8'), part = '5CEBA2F17C7';
   const netlist = (await runYosys(['-q', '-p', 'read_verilog design.v; synth_intel_alm -family cyclonev -top top; write_json design.json'], { 'design.v': src }, { stdout: null, stderr: null }))['design.json'];
+  // (every port on a pin of the F17 package: nextpnr takes no port without one, and stops there before the PLL)
+  const at = { clk: 'PIN_L9', 'led[0]': 'PIN_R9', 'led[1]': 'PIN_P16', 'led[2]': 'PIN_N11', 'led[3]': 'PIN_T3' };
+  const constraints = Object.entries(at).map(([n, p]) => `set_location_assignment ${p} -to ${n}\n`).join('');
   let log = '', refused = false;
   try {
-    await runNextpnrMistral(['--device', part, '--json', 'design.json', '--rbf', 'design.rbf'], { ...await data(part), 'design.json': netlist },
+    await runNextpnrMistral(['--device', part, '--json', 'design.json', '--qsf', 'design.qsf', '--rbf', 'design.rbf'], { ...await data(part), 'design.json': netlist, 'design.qsf': constraints },
       { stdout: x => { log += text(x); }, stderr: x => { log += text(x); }, decodeASCII: false });
   } catch { refused = true; }
   const ok = refused && log.includes(`PLLs are supported on the 5CSEBA6U23I7, the 5CSEMA5F31C6 and the 5CEBA4F23C7 only`) && log.includes(`not on ${part}`);
