@@ -1,6 +1,6 @@
 {
   "name": "@silinx/nextpnr-mistral",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "nextpnr-mistral (the Intel Cyclone V, on Mistral's database), in WebAssembly, for Silinx ISE",
   "license": "ISC AND BSD-3-Clause",
   "homepage": "https://github.com/pmnmalo/nextpnr-spartan",

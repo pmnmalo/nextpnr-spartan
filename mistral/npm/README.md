@@ -6,7 +6,9 @@ Cyclone V designs of [Silinx ISE](https://github.com/pmnmalo/Silinx-ISE) (Yosys'
 writes their bitstream, a `.rbf`. Its source is the fork [pmnmalo/nextpnr-spartan](https://github.com/pmnmalo/nextpnr-spartan)
 (branch `silinx`, `mistral/`; `mistral/ci/build-wasm.sh` builds it, with Mistral at the commit `.github/workflows/mistral.yml`
 pins). Experimental, as nextpnr-mistral is upstream. Its PLLs (Quartus's `altera_pll`, frequencies only, on the 5CSEBA6U23I7)
-are ported from DeanoC/nextpnr's Cyclone V PLL support.
+are ported from DeanoC/nextpnr's Cyclone V PLL support. Of a pin's QSF assignments it takes its location, `WEAK_PULL_UP_RESISTOR`,
+`IO_STANDARD` at `3.3-V LVTTL` or `3.3-V LVCMOS`, and `CURRENT_STRENGTH_NEW` at 4, 8 or 16 mA (LVTTL) or 2 mA (LVCMOS); it warns of
+another standard or current.
 
 Dies (Mistral's routing data, one file each, `data/<die>-r.bin`):
 - **e50f**: the Cyclone V E A2 and A4 (5CEBA2…, 5CEBA4…): the Terasic DE0-CV's 5CEBA4F23C7;

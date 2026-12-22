@@ -9,7 +9,8 @@
 // A design's header may say `// boards: <board> …` (the others must fail with the message of its `// elsewhere: <text>`) and
 // `// rbf: <regular expression>` lines: given Mistral's mistral-cv, the .rbf decompiled by it must have a line matching each
 // (the PLLs' settings, pmnmalo/Silinx#9219), and `// rbf-not:` lines none may match; `// qsf: <assignment>` lines are added to
-// each board's QSF (a pin's I/O settings, pmnmalo/Silinx#9320). In an rbf line, {port} is that board's pin of the port (AA2 for
+// each board's QSF (a pin's I/O settings, pmnmalo/Silinx#9320), and `// warning: <text>` lines are every warning nextpnr may give
+// of an I/O setting, one each, a warning with none of them failing. In an rbf line, {port} is that board's pin of the port (AA2 for
 // led[0] on the DE0-CV), as mistral-cv names a GPIO setting's pin.
 //   node test-wasm.mjs <package dir> <yosys package dir> [native nextpnr-mistral] [mistral-cv]
 import fs from 'node:fs';
@@ -55,7 +56,7 @@ for (const file of fs.readdirSync(tests).filter(f => f.endsWith('.v')).sort()) {
   const netlist = syn['design.json'];
   console.log(`${name}: synthesised (${((Date.now() - t0y) / 1000).toFixed(1)} s)`);
   const only = src.match(/^\/\/ boards: (.+)$/m)?.[1].trim().split(/\s+/), elsewhere = src.match(/^\/\/ elsewhere: (.+)$/m)?.[1].trim();
-  const expected = [...src.matchAll(/^\/\/ rbf: (.+)$/gm)].map(m => m[1].trim()), absent = [...src.matchAll(/^\/\/ rbf-not: (.+)$/gm)].map(m => m[1].trim());
+  const expected = [...src.matchAll(/^\/\/ rbf: (.+)$/gm)].map(m => m[1].trim()), warned = [...src.matchAll(/^\/\/ warning: (.+)$/gm)].map(m => m[1].trim()), absent = [...src.matchAll(/^\/\/ rbf-not: (.+)$/gm)].map(m => m[1].trim());
   for (const [board, b] of Object.entries(BOARDS)) {
     const what = `${name} on ${board} (${b.part})`, constraints = qsf(b, src);
     if (only && !only.includes(board)) {
@@ -116,6 +117,13 @@ for (const file of fs.readdirSync(tests).filter(f => f.endsWith('.v')).sort()) {
         ok = false;
         message += `, the native build failed: ${String(e.stderr ?? e.message).split('\n').filter(l => /ERROR/.test(l)).join(' ')}`;
       }
+    }
+    if (ok) {
+      // the I/O settings not applied: each said, and none other
+      const said = log.split('\n').filter(l => /Warning: IO '/.test(l)), unsaid = warned.filter(w => said.filter(l => l.includes(w)).length !== 1);
+      const other = said.filter(l => !warned.some(w => l.includes(w)));
+      ok = unsaid.length === 0 && other.length === 0;
+      if (warned.length || !ok) message += ok ? `, its ${warned.length} warnings` : `, NOT warned once: ${unsaid.join(' | ') || 'none'}; warnings not expected: ${other.join(' | ') || 'none'}`;
     }
     if (ok && (expected.length || absent.length) && mistralCv) {
       // the .rbf decompiled by Mistral's own tool: each setting expected there
