@@ -4,6 +4,19 @@ Each version is the fork's tag `xc7-v<version>`, its GitHub release (the package
 package. A version's changes are written here before it is tagged. Before 1.0.0 a minor version may change the interface
 the [README](README.md) describes.
 
+## 0.8.0
+
+LVCMOS33 at its own drive (pmnmalo/Silinx#9385): **the bitstream of every design with an LVCMOS33 output changes**, those at
+12 mA, the default, included.
+
+- LVCMOS33 at 12 and 16 mA with its own bits (pmnmalo/Silinx#9385): 12 mA, the drive of an output that asks for none, was
+  written with the bits of 8 mA (`LVCMOS33_LVTTL.DRIVE.I12_I8`), and 16 mA with those of 12 (`I12_I16`). They are now
+  `LVCMOS33_LVTTL.DRIVE.I12_I16` and `LVCMOS33.DRIVE.I16`, as Project X-Ray's database names them; at 12 mA as Vivado's
+  bitstream in that database (`artix7/harness/basys3/swbut`) has them. LVTTL's features are the same as before.
+- A drive is checked against the bank the pin is in (pmnmalo/Silinx#9385): every pin was checked against the high-performance
+  banks' drives. On a high-range bank LVTTL and LVCMOS18 at 24 mA and LVCMOS12 at 12 are now accepted, and 2 and 6 mA
+  refused. The native CI routes an output at each drive of LVCMOS33 and LVTTL and checks its feature in the FASM.
+
 ## 0.7.0
 
 The -2 timed as the -2 (pmnmalo/Silinx#7111): a second speed grade in each chip database, the -1's delays scaled.
