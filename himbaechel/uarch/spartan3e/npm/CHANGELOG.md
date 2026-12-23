@@ -4,7 +4,7 @@ Its versions follow [semantic versioning](https://semver.org/) on the interface 
 ("The interface", "Stability"). Each one is the fork's tag `v<version>`, its GitHub release (the package and the chip
 databases) and its npm package. A version's changes are written here before it is tagged.
 
-## Unreleased
+## 1.6.0
 
 The timing analysis agrees with Silinx's, and the critical path is polished after the routing (pmnmalo/Silinx#2982).
 - The timing analysis left delays out that Silinx's model, fitted to ISE's, has, so it often took another path as the
