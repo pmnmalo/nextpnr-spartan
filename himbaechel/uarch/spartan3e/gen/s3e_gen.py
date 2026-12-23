@@ -114,12 +114,13 @@ class Device:
         return lo, self.templates[self.tiles[lo][3]][1][wid - self.base[lo]]
 
 
-def add_slice(tt, s, pins, pips):
+def add_slice(tt, s, pins, pips, m=""):
     """Two LUT4s (F, G) and two flip-flops (FFX, FFY) of a SLICEL / SLICEM; the shared CLK, CE and SR are
     the site's pins, so the two flip-flops' control sets are checked by the micro-architecture. A LUT's
     inputs are permutable: its inputs I0..I3 are wires of their own, each reached from every one of the site's
     pins F1..F4 (G1..G4) by a PIP (LUTPIN1..4, the pin's own delay), so that the router chooses the pins; the
-    converter back to XDL rewrites the LUT's equation for the pins chosen."""
+    converter back to XDL rewrites the LUT's equation for the pins chosen. m: "M" on a SLICEM, whose PIPs take its own
+    delays."""
     w = Pins({pn: wn for pn, d, wn in pins})
     z = s * Z_STRIDE
     for lut, out, d, byp, ff, q, zl, zf in (("F", "X", "DX", "BX", "FFX", "XQ", Z_FLUT, Z_FFX),
@@ -137,18 +138,18 @@ def add_slice(tt, s, pins, pips):
         tt.add_bel_pin(b, "O", o, PinType.OUTPUT)
         tt.create_pip(o, w[out], timing_class="SITE")       # FXMUX / GYMUX: the LUT to X / Y
         tt.create_pip(o, dw, timing_class="SITE")           # DXMUX / DYMUX: the LUT ...
-        tt.create_pip(w[byp], dw, timing_class="BYPASS")    # ... or BX / BY to the flip-flop
+        tt.create_pip(w[byp], dw, timing_class=f"BYPASS{d[1]}{m}")    # ... or BX / BY to the flip-flop
         f = tt.create_bel(f"S{s}_{ff}", "FF", z=z + zf)
         tt.add_bel_pin(f, "D", dw, PinType.INPUT)
         tt.add_bel_pin(f, "CLK", w["CLK"], PinType.INPUT)
         tt.add_bel_pin(f, "CE", w["CE"], PinType.INPUT)
         tt.add_bel_pin(f, "SR", w["SR"], PinType.INPUT)
         tt.add_bel_pin(f, "Q", w[q], PinType.OUTPUT)
-    add_carry(tt, s, w)
-    add_muxes(tt, s, w, pips)
+    add_carry(tt, s, w, m)
+    add_muxes(tt, s, w, pips, m)
 
 
-def add_carry(tt, s, w):
+def add_carry(tt, s, w, m=""):
     """The slice's carry logic: CYINIT (the chain's carry in from CIN, or BX at its start), per side a MUXCY (CYMUXF /
     CYMUXG: S the LUT's output, DI from CY0F / CY0G: pin 1 of the LUT, BX / BY, or a constant set in the cell) and an
     XORCY (XORF / XORG: LI the LUT's output), the sum out through FXMUX / GYMUX to X / Y and to the flip-flop. CYMUXG's
@@ -159,7 +160,7 @@ def add_carry(tt, s, w):
     tt.create_wire(cyf, "CARRY")
     tt.create_pip(w["CIN"], ci, timing_class="SITE")       # CYINIT: the carry of the slice below ...
     tt.create_pip(w["BX"], ci, timing_class="SITE")        # ... or BX, at the chain's start
-    tt.create_pip(cyf, w["XB"], timing_class="XB")         # XBUSED, YBUSED: the carry out of a stage read by logic
+    tt.create_pip(cyf, w["XB"], timing_class=f"XB{m}")         # XBUSED, YBUSED: the carry out of a stage read by logic
     tt.create_pip(w["COUT"], w["YB"], timing_class="SITE")
     for side, lut_out, carry_in, carry_out, pin1, byp, out, d, zm, zx in (
             ("F", f"S{s}_FOUT", ci, cyf, "F1", "BX", "X", f"S{s}_DX", Z_CYMUXF, Z_XORF),
@@ -169,11 +170,11 @@ def add_carry(tt, s, w):
         tt.create_wire(xo, "CARRY")
         tt.create_pip(w[pin1], di, timing_class="SITE")    # CY0F / CY0G: pin 1 of the LUT ...
         tt.create_pip(w[byp], di, timing_class="SITE")     # ... or BX / BY (a constant: the cell's CY0)
-        m = tt.create_bel(f"S{s}_CYMUX{side}", "MUXCY", z=z + zm)
-        tt.add_bel_pin(m, "CI", carry_in, PinType.INPUT)
-        tt.add_bel_pin(m, "DI", di, PinType.INPUT)
-        tt.add_bel_pin(m, "S", lut_out, PinType.INPUT)
-        tt.add_bel_pin(m, "O", carry_out, PinType.OUTPUT)
+        cy = tt.create_bel(f"S{s}_CYMUX{side}", "MUXCY", z=z + zm)
+        tt.add_bel_pin(cy, "CI", carry_in, PinType.INPUT)
+        tt.add_bel_pin(cy, "DI", di, PinType.INPUT)
+        tt.add_bel_pin(cy, "S", lut_out, PinType.INPUT)
+        tt.add_bel_pin(cy, "O", carry_out, PinType.OUTPUT)
         x = tt.create_bel(f"S{s}_XOR{side}", "XORCY", z=z + zx)
         tt.add_bel_pin(x, "CI", carry_in, PinType.INPUT)
         tt.add_bel_pin(x, "LI", lut_out, PinType.INPUT)
@@ -182,7 +183,7 @@ def add_carry(tt, s, w):
         tt.create_pip(xo, d, timing_class="SITE")          # ... and to the flip-flop
 
 
-def add_muxes(tt, s, w, pips):
+def add_muxes(tt, s, w, pips, sm=""):
     """The wide multiplexers: F5MUX (I1 the F LUT, I0 the G LUT, S BX) out on the F5 pin, which the graph's PIPs take to
     X and to the FXINA / FXINB of this slice or the one above; FXMUX (I1 FXINA, I0 FXINB, S BY) out on FX, to Y. What the
     FXMUX is follows from the wires reaching its FXINA / FXINB: on the lower slices of a CLB a MUXF6 of two F5s; on X0Y1
@@ -193,16 +194,16 @@ def add_muxes(tt, s, w, pips):
     tt.add_bel_pin(m, "I1", f"S{s}_FOUT", PinType.INPUT)
     tt.add_bel_pin(m, "S", w["BX"], PinType.INPUT)
     tt.add_bel_pin(m, "O", w["F5"], PinType.OUTPUT)
-    tt.create_pip(w["F5"], w["X"], timing_class="F5X")       # FXMUX = F5 (the graph's own PIP: a route-through)
-    tt.create_pip(w["F5"], f"S{s}_DX", timing_class="F5X")   # DXMUX: to the flip-flop
+    tt.create_pip(w["F5"], w["X"], timing_class=f"F5X{sm}")       # FXMUX = F5 (the graph's own PIP: a route-through)
+    tt.create_pip(w["F5"], f"S{s}_DX", timing_class=f"F5X{sm}")   # DXMUX: to the flip-flop
     kind = "MUXF6" if (w["F5"], w["FXINA"]) in pips else {"FX2": "MUXF7", "FX3": "MUXF8"}[w["FX"]]
     m = tt.create_bel(f"S{s}_FXMUX", kind, z=z + Z_FXMUX)
     tt.add_bel_pin(m, "I0", w["FXINB"], PinType.INPUT)
     tt.add_bel_pin(m, "I1", w["FXINA"], PinType.INPUT)
     tt.add_bel_pin(m, "S", w["BY"], PinType.INPUT)
     tt.add_bel_pin(m, "O", w["FX"], PinType.OUTPUT)
-    tt.create_pip(w["FX"], w["Y"], timing_class="FXY")       # GYMUX = FX
-    tt.create_pip(w["FX"], f"S{s}_DY", timing_class="FXY")   # DYMUX
+    tt.create_pip(w["FX"], w["Y"], timing_class=f"FXY{sm}")       # GYMUX = FX
+    tt.create_pip(w["FX"], f"S{s}_DY", timing_class=f"FXY{sm}")   # DYMUX
 
 
 def add_slicem(tt, s, pins, pips):
@@ -211,7 +212,7 @@ def add_slicem(tt, s, pins, pips):
     themselves (not permutable: F1..F4 are A0..A3), the write clock on CLK, the write / shift enable on SR, A4 on BX (a
     RAM32X1S's F5 select and write strobe). The data in, MD: on F from BX (DIF_MUX = BX), BY (ALTDIF) or G's last stage
     (SHIFTIN); on G from BY or the SHIFTIN pin. F's last stage goes out on SHIFTOUT, into the lower slice's SHIFTIN."""
-    add_slice(tt, s, pins, pips)
+    add_slice(tt, s, pins, pips, "M")
     w = Pins({pn: wn for pn, d, wn in pins})
     z = s * Z_STRIDE
     for side, zm in (("F", Z_FMEM), ("G", Z_GMEM)):
@@ -327,19 +328,26 @@ def ps(ns):
     return TimingValue(max(0, round(ns * 1000)))
 
 
-def set_timings(ch, tm):
-    """Silinx's model, speed grade -4: the PIPs by the class of the node they drive; the slice's delays."""
-    sl, base = tm["slice"], tm["base"]
-    for c, d in enumerate(tm["wire"]):
-        ch.timing.set_pip_class("4", f"W_{c}", ps(d))
-    ch.timing.set_pip_class("4", "SITE", ps(0))
-    ch.timing.set_pip_class("4", "BYPASS", ps(sl["Tdick"] - sl["Tdxck"]))   # BX -> flip-flop, beyond the LUT path's setup
-    # a LUT input: the LUT and the routed connection's fixed part; the input pin's own offset on the PIP from
-    # that pin (all of them raised by the smallest, which the LUT takes: a PIP's delay is not negative)
-    low = min(tm["lutPin"])
-    for k, d in enumerate(tm["lutPin"]):
-        ch.timing.set_pip_class("4", f"LUTPIN{k + 1}", ps(d - low))
-    lut = ch.timing.add_cell_variant("4", "LUT4")
+# A SLICEM's logic, in ns at -4 (Silinx's fpga/timing.js SPEED_4.slice, its second column, trce's: the timing file has the
+# first, a SLICEL's; its "sliceM", when it has one, goes before this)
+SLICEM_4 = {
+    "Tilo": 0.759, "Tif5": 1.033, "Tif5x": 1.152, "Tbxf5": 0.687, "Tbxx": 0.806, "Tinafx": 0.364, "Tif6y": 0.409,
+    "Tbyfx": 0.687, "Tbyy": 0.85, "Topcyf": 1.162, "Topcyg": 1.131, "TopcyfDI": 1.162, "TopcygDI": 1.131,
+    "Tbycy": 0.945, "Tbxcy": 1.106, "Tbyp": 0.13, "Tcinx": 0.497, "Tciny": 0.883, "Topx": 1.118, "Topy": 1.732,
+    "Togy": 1.288, "Tbxxor": 1, "Tbxy": 1.676, "TckoX": 0.592, "TckoY": 0.652, "Tcinxb": 0.495, "Topxb": 1.344,
+    "TopxbDI": 1.135, "Tbxxb": 1.288, "Tdxck": 0.133, "Tdick": 0.36, "Tdyck": 0.382, "Tceck": 0.555, "Tsrck": 0.91,
+    "Tckdx": 0.047, "Tckdi": 0.134, "Tckdy": 0.152, "Tckce": 0.069, "Tcksr": 0.491,
+}
+
+
+def set_slice_timings(ch, tm, sl, m):
+    """The logic of a SLICEL (m: "") or of a SLICEM ("M", the ending of its classes and variants)."""
+    base, low = tm["base"], min(tm["lutPin"])
+    # BX / BY -> flip-flop, beyond the LUT path's setup (base: a routed connection's fixed part, negative, which every pin
+    # the general routing reaches takes in its own delay)
+    ch.timing.set_pip_class("4", f"BYPASSX{m}", ps(sl["Tdick"] - sl["Tdxck"] + base))
+    ch.timing.set_pip_class("4", f"BYPASSY{m}", ps(sl["Tdyck"] - sl["Tdxck"] + base))
+    lut = ch.timing.add_cell_variant("4", "LUT4" + m)
     for k in range(4):
         lut.add_comb_arc(f"I{k}", "O", ps(sl["Tilo"] + low + base))
     # the carry, per side (the packer gives a chain's cells the variant of their stage: MUXCYF / MUXCYG, XORCYF / XORCYG;
@@ -352,51 +360,68 @@ def set_timings(ch, tm):
     pin1 = base + tm["lutPin"][0]
     to_cyf = (sl["Topcyf"] - sl["Tbyp"] + sl["Topy"] - sl["Tciny"] + sl["Topxb"] - sl["Tcinxb"]) / 3
     di_cyf = (sl["TopcyfDI"] - sl["Tbyp"] + sl["TopxbDI"] - sl["Tcinxb"]) / 2
-    ch.timing.set_pip_class("4", "XB", ps(sl["Tcinxb"]))
+    ch.timing.set_pip_class("4", "XB" + m, ps(sl["Tcinxb"]))
     for name, ci, s, di in (("MUXCYF", 0, to_cyf - sl["Tilo"], di_cyf + pin1),
                             ("MUXCYG", sl["Tbyp"], sl["Topcyg"] - sl["Tilo"], sl["TopcygDI"] + pin1)):
         for v in (name, "MUXCY") if name == "MUXCYF" else (name,):
-            cy = ch.timing.add_cell_variant("4", v)
+            cy = ch.timing.add_cell_variant("4", v + m)
             cy.add_comb_arc("CI", "O", ps(ci))
             cy.add_comb_arc("S", "O", ps(s))
             cy.add_comb_arc("DI", "O", ps(di))
     for name, ci, li in (("XORCYF", sl["Tcinx"], sl["Topx"] - sl["Tilo"]), ("XORCYG", sl["Tciny"], sl["Togy"] - sl["Tilo"])):
         for v in (name, "XORCY") if name == "XORCYF" else (name,):
-            xo = ch.timing.add_cell_variant("4", v)
+            xo = ch.timing.add_cell_variant("4", v + m)
             xo.add_comb_arc("CI", "O", ps(ci))
             xo.add_comb_arc("LI", "O", ps(li))
     # the wide multiplexers: F1-4 -> F5 Tif5 (beyond the LUT's), F5 -> X the rest of Tif5x; FXINA / FXINB -> FX Tinafx,
     # FX -> Y the rest of Tif6y; their selects BX -> F5 Tbxf5, BY -> FX Tbyfx
-    ch.timing.set_pip_class("4", "F5X", ps(sl["Tif5x"] - sl["Tif5"]))
-    ch.timing.set_pip_class("4", "FXY", ps(sl["Tif6y"] - sl["Tinafx"]))
-    f5 = ch.timing.add_cell_variant("4", "MUXF5")
-    f6s = [ch.timing.add_cell_variant("4", t) for t in ("MUXF6", "MUXF7", "MUXF8")]
+    ch.timing.set_pip_class("4", "F5X" + m, ps(sl["Tif5x"] - sl["Tif5"]))
+    ch.timing.set_pip_class("4", "FXY" + m, ps(sl["Tif6y"] - sl["Tinafx"]))
+    f5 = ch.timing.add_cell_variant("4", "MUXF5" + m)
+    f6s = [ch.timing.add_cell_variant("4", t + m) for t in ("MUXF6", "MUXF7", "MUXF8")]
     for i in ("I0", "I1"):
         f5.add_comb_arc(i, "O", ps(sl["Tif5"] - sl["Tilo"]))
         for f6 in f6s:
             f6.add_comb_arc(i, "O", ps(sl["Tinafx"]))
-    f5.add_comb_arc("S", "O", ps(sl["Tbxf5"]))
+    f5.add_comb_arc("S", "O", ps(sl["Tbxf5"] + base))
     for f6 in f6s:
-        f6.add_comb_arc("S", "O", ps(sl["Tbyfx"]))
+        f6.add_comb_arc("S", "O", ps(sl["Tbyfx"] + base))
+    # (FFN: a flip-flop on the falling edge, or a latch whose gate is active high: CLKINV = CLK_B; ...Y: FFY, its Q on YQ)
+    for name, edge in (("FF", ClockEdge.RISING), ("FFN", ClockEdge.FALLING)):
+        for side, q in (("", sl["TckoX"]), ("Y", sl["TckoY"])):
+            ff = ch.timing.add_cell_variant("4", name + side + m)
+            ff.add_setup_hold("CLK", "D", edge, ps(sl["Tdxck"]), ps(0))
+            ff.add_setup_hold("CLK", "CE", edge, ps(sl["Tceck"] + base), ps(0))
+            ff.add_setup_hold("CLK", "SR", edge, ps(sl["Tsrck"] + base), ps(0))
+            ff.add_clock_out("CLK", "Q", edge, ps(q))
+
+
+def set_timings(ch, tm):
+    """Silinx's model, speed grade -4: the PIPs by the class of the node they drive; the slice's delays."""
+    sl, base = tm["slice"], tm["base"]
+    slm = tm.get("sliceM", SLICEM_4)
+    for c, d in enumerate(tm["wire"]):
+        ch.timing.set_pip_class("4", f"W_{c}", ps(d))
+    ch.timing.set_pip_class("4", "SITE", ps(0))
+    # a LUT input: the LUT and the routed connection's fixed part; the input pin's own offset on the PIP from
+    # that pin (all of them raised by the smallest, which the LUT takes: a PIP's delay is not negative)
+    low = min(tm["lutPin"])
+    for k, d in enumerate(tm["lutPin"]):
+        ch.timing.set_pip_class("4", f"LUTPIN{k + 1}", ps(d - low))
+    set_slice_timings(ch, tm, sl, "")
+    set_slice_timings(ch, tm, slm, "M")   # (the cells placed on a SLICEM take these: spartan3e.cc, slice_delays)
     if "bram" in tm:
         set_hard_timings(ch, tm)
-    # (FFN: a flip-flop on the falling edge, or a latch whose gate is active high: CLKINV = CLK_B)
-    for name, edge in (("FF", ClockEdge.RISING), ("FFN", ClockEdge.FALLING)):
-        ff = ch.timing.add_cell_variant("4", name)
-        ff.add_setup_hold("CLK", "D", edge, ps(sl["Tdxck"]), ps(0))
-        ff.add_setup_hold("CLK", "CE", edge, ps(sl["Tceck"] + base), ps(0))
-        ff.add_setup_hold("CLK", "SR", edge, ps(sl["Tsrck"] + base), ps(0))
-        ff.add_clock_out("CLK", "Q", edge, ps(sl["TckoX"]))
     # the SLICEM's memories: Silinx's SPEED_4.mem (a RAM's clock to output Tshcko, a shift register's Treg, MEM16S; a read
     # address through the LUT as a LUT's)
     me = tm.get("mem", {"Treg": 3.762, "Tshcko": 1.956, "TdsY": 0.442, "Tas": 0.522, "Tws": 0.392})
     for name, q in (("MEM16", me["Tshcko"]), ("MEM16S", me["Treg"])):
         v = ch.timing.add_cell_variant("4", name)
         for k in range(4):
-            v.add_comb_arc(f"A{k}", "O", ps(sl["Tilo"] + low + base))
-            v.add_setup_hold("CLK", f"A{k}", ClockEdge.RISING, ps(me["Tas"]), ps(0))
-        v.add_setup_hold("CLK", "D", ClockEdge.RISING, ps(me["TdsY"]), ps(0))
-        v.add_setup_hold("CLK", "SR", ClockEdge.RISING, ps(me["Tws"]), ps(0))
+            v.add_comb_arc(f"A{k}", "O", ps(slm["Tilo"] + low + base))
+            v.add_setup_hold("CLK", f"A{k}", ClockEdge.RISING, ps(me["Tas"] + base), ps(0))
+        v.add_setup_hold("CLK", "D", ClockEdge.RISING, ps(me["TdsY"] + base), ps(0))
+        v.add_setup_hold("CLK", "SR", ClockEdge.RISING, ps(me["Tws"] + base), ps(0))
         v.add_clock_out("CLK", "O", ClockEdge.RISING, ps(q))
         v.add_clock_out("CLK", "Q15", ClockEdge.RISING, ps(q))
     # the IOB's registers: Silinx's SPEED_4.pad (Tiockiq clock to IQ; Tioock, Tiotck the setup of O / T); its model has none
@@ -418,41 +443,41 @@ def set_hard_timings(ch, tm):
     inputs' setups, the same on both ports; a multiplier as its cell's timing variant (the packer's): MULT_COMB A / B ->
     P[j], MULT_PREG the product registered (A / B setup, CLK -> P), MULT_IREG the inputs registered (CLK -> P[j]); the
     cascade's BCIN as B (Silinx's model has no arcs of BCOUT)."""
-    br, mu = tm["bram"], tm["mult"]
+    br, mu, base = tm["bram"], tm["mult"], tm["base"]   # (base: on the pins the general routing reaches, not BCIN)
     r = ch.timing.add_cell_variant("4", "RAMB16")
     for P in "AB":
         clk = f"CLK{P}"
         for i in range(32):
             r.add_clock_out(clk, f"DO{P}{i}", ClockEdge.RISING, ps(br["Tbcko"]))
-            r.add_setup_hold(clk, f"DI{P}{i}", ClockEdge.RISING, ps(br["Tbdck"]), ps(0))
+            r.add_setup_hold(clk, f"DI{P}{i}", ClockEdge.RISING, ps(br["Tbdck"] + base), ps(0))
         for i in range(4):
             r.add_clock_out(clk, f"DOP{P}{i}", ClockEdge.RISING, ps(br["Tbcko"]))
-            r.add_setup_hold(clk, f"DIP{P}{i}", ClockEdge.RISING, ps(br["Tbdck"]), ps(0))
+            r.add_setup_hold(clk, f"DIP{P}{i}", ClockEdge.RISING, ps(br["Tbdck"] + base), ps(0))
         for i in range(14):
-            r.add_setup_hold(clk, f"ADDR{P}{i}", ClockEdge.RISING, ps(br["Tback"]), ps(0))
+            r.add_setup_hold(clk, f"ADDR{P}{i}", ClockEdge.RISING, ps(br["Tback"] + base), ps(0))
         for pin, k in (("EN", "Tbeck"), ("WE", "Tbwck"), ("SSR", "Tbrck")):
-            r.add_setup_hold(clk, f"{pin}{P}", ClockEdge.RISING, ps(br[k]), ps(0))
+            r.add_setup_hold(clk, f"{pin}{P}", ClockEdge.RISING, ps(br[k] + base), ps(0))
     comb = ch.timing.add_cell_variant("4", "MULT_COMB")
     preg = ch.timing.add_cell_variant("4", "MULT_PREG")
     ireg = ch.timing.add_cell_variant("4", "MULT_IREG")
     for j in range(36):
         for i in range(18):
-            comb.add_comb_arc(f"A{i}", f"P{j}", ps(mu["Tmult"][j]))
-            comb.add_comb_arc(f"B{i}", f"P{j}", ps(mu["Tmult"][j]))
+            comb.add_comb_arc(f"A{i}", f"P{j}", ps(mu["Tmult"][j] + base))
+            comb.add_comb_arc(f"B{i}", f"P{j}", ps(mu["Tmult"][j] + base))
             comb.add_comb_arc(f"BCIN{i}", f"P{j}", ps(mu["Tmult"][j]))
         preg.add_clock_out("CLK", f"P{j}", ClockEdge.RISING, ps(mu["TmsckpP"]))
         ireg.add_clock_out("CLK", f"P{j}", ClockEdge.RISING, ps(mu["Tmsckp"][j]))
     for i in range(18):
         for AB in ("A", "B", "BCIN"):
-            preg.add_setup_hold("CLK", f"{AB}{i}", ClockEdge.RISING, ps(mu["TmsdckP"]), ps(0))
-        ireg.add_setup_hold("CLK", f"A{i}", ClockEdge.RISING, ps(mu["TmsdckA"]), ps(0))
+            preg.add_setup_hold("CLK", f"{AB}{i}", ClockEdge.RISING, ps(mu["TmsdckP"] + (0 if AB == "BCIN" else base)), ps(0))
+        ireg.add_setup_hold("CLK", f"A{i}", ClockEdge.RISING, ps(mu["TmsdckA"] + base), ps(0))
         for B in ("B", "BCIN"):
-            ireg.add_setup_hold("CLK", f"{B}{i}", ClockEdge.RISING, ps(mu["TmsdckB"]), ps(0))
+            ireg.add_setup_hold("CLK", f"{B}{i}", ClockEdge.RISING, ps(mu["TmsdckB"] + (0 if B == "BCIN" else base)), ps(0))
     for v in (preg, ireg):
         for pin in ("CEA", "CEB", "CEP"):
-            v.add_setup_hold("CLK", pin, ClockEdge.RISING, ps(mu["Tmscck"]), ps(0))
+            v.add_setup_hold("CLK", pin, ClockEdge.RISING, ps(mu["Tmscck"] + base), ps(0))
         for pin in ("RSTA", "RSTB", "RSTP"):
-            v.add_setup_hold("CLK", pin, ClockEdge.RISING, ps(mu["Tmsrck"]), ps(0))
+            v.add_setup_hold("CLK", pin, ClockEdge.RISING, ps(mu["Tmsrck"] + base), ps(0))
 
 
 def main():

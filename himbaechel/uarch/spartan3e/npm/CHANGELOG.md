@@ -4,6 +4,25 @@ Its versions follow [semantic versioning](https://semver.org/) on the interface 
 ("The interface", "Stability"). Each one is the fork's tag `v<version>`, its GitHub release (the package and the chip
 databases) and its npm package. A version's changes are written here before it is tagged.
 
+## Unreleased
+
+The timing analysis agrees with Silinx's, and the critical path is polished after the routing (pmnmalo/Silinx#2982).
+- The timing analysis left delays out that Silinx's model, fitted to ISE's, has, so it often took another path as the
+  critical one: each branch of a net beyond the first slows the wire it leaves; a SLICEM's logic is slower than a
+  SLICEL's (its F5 multiplexer's way 1.152 ns, not 1.025); a routed connection's fixed part (-0.103 ns) was missing at the
+  pins of the multipliers, block RAMs, SLICEM memories, BX / BY and the wide multiplexers' selects; and a block RAM's
+  clock came 0.21 ns after a flip-flop's, where trce counts no skew. The worst period against Silinx's analysis: 9.1 %
+  shorter before, 0.2 % longer now (the mean of 90 routings; rms 9.6 % and 1.1 %). **The frequencies nextpnr reports are
+  lower for it, most of them, on designs that are no slower.** `-o branch-loads=0`, `-o slicem-delays=0`: without.
+- The polish: the critical path's connections routed again one at a time, on free wires, else on less critical nets',
+  else with their whole net, each change kept only when the timing analysis gains (README; `-o polish=<n>`, 0: none).
+- Natively, through Silinx's flow and timing analysis, seeds 11-20, the mean period: nine designs of its corpus and
+  examples 2.0 % shorter (95 % 0.9 to 3.1), from -5.0 % (traffic, XC3S1200E) to +1.4 % (itc99-b10); ten more examples on
+  the XC3S250E and XC3S1200E 1.0 % shorter (0.2 to 1.8), from -4.2 % (selftest) to +1.9 % (clock), both on the XC3S1200E.
+  The slices the same. The polish takes about 0.5 s, 1.1 s on itc99-b14.
+- `ci/test-timing.mjs`: the two analyses within 2 % of each other on ten test netlists, a legal routing, the polish never
+  longer. The test netlists' native frequencies anew, above their floors.
+
 ## 1.5.2
 
 The placer's delays from a CLB to a CLB are those Silinx's own placer took, and its refinement weighs the timing more

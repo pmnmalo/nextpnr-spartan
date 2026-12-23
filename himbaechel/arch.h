@@ -880,6 +880,10 @@ struct Arch : BaseArch<ArchRanges>
     TimingClockingInfo get_port_clocking_info_default(const CellInfo *cell, IdString port, int index) const;
     // -------------------------------------------------
 
+    bool getArcDelayOverride(const NetInfo *net_info, const PortRef &sink, DelayQuad &delay) const override
+    {
+        return uarch->getArcDelayOverride(net_info, sink, delay);
+    }
     bool getCellDelay(const CellInfo *cell, IdString fromPort, IdString toPort, DelayQuad &delay) const override
     {
         return uarch->getCellDelay(cell, fromPort, toPort, delay);

@@ -55,6 +55,14 @@ connections, from X / Y to some pins of its LUTs, are the fastest, and a critica
 taken), its estimate of the way left the least a route takes (0.2 ns and 65 ps a tile). With the carry's delays below,
 on the examples: periods 1.4 % shorter on average than v0.11's, the routing 30 % faster.
 
+After the router, the critical path is polished (`polish.cc`, as Silinx's own router did: pmnmalo/Silinx#2982). Its
+connections, the slowest first, are routed again one at a time: on free wires, else on the wires of less critical nets,
+which are then routed again around it (at most 8), else with the connection's whole net; when none gains, one is made
+faster though another path gets longer, and up to 16 changes follow from there. The timing analysis runs after each change,
+which is kept only when the worst clock ends no slower and no other constraint is lost; otherwise every net goes back as it
+was, so each step leaves a legal routing. It ends when nothing gains, after 24 changes in a row that leave the period as
+it is, or after 300 (`-o polish=<n>`; 0: no polish). The same seed gives the same result: its limits count changes and wires, never time.
+
 Router 1 has an effort, the wires its searches may visit in all: 30000 per arc to route, and 200 million at most
 (`-o max-visits-per-arc=<n>`, `-o max-visits=<n>`, 0 for no limit; the settings `router1/maxVisitsPerArc` and
 `router1/maxVisits`). Past it, router 1 stops, its routes are ripped up and router 2 routes the design. On a congested
@@ -115,7 +123,13 @@ Two optional inputs come from Silinx's scripts (`packages/silinx-fpga/research/n
   node it drives; the LUT and flip-flop arcs come from the slice's delays. The carry's are its side's (MUXCYF / MUXCYG,
   XORCYF / XORCYG, the variant each stage's cell gets when the chain is packed) and XB's own PIP: Silinx's arcs run
   from the slice's pins to COUT, X, Y and XB, nextpnr's through the F stage's carry, so CIN's ways are kept whole and a
-  pin's is the mean of what the three outputs ask beyond them.
+  pin's is the mean of what the three outputs ask beyond them. A SLICEM's logic is slower than a SLICEL's (`SLICEM_4`,
+  the second column of Silinx's `SPEED_4.slice`): the cells placed on one take their variants ending in `M` before the
+  routing, and FFY those of its own clock to YQ. Each branch a net takes off a wire beyond the first makes that wire
+  slower for all its loads, as in Silinx's model: the timing analysis counts it on the routed connections
+  (`getArcDelayOverride`). A global clock reaches all its loads at once, as in `trce` (no skew). `-o branch-loads=0` leaves
+  these two out, `-o slicem-delays=0` the SLICEM's. `ci/test-timing.mjs`
+  holds nextpnr's period to Silinx's on the test netlists.
 
 ## Build
 

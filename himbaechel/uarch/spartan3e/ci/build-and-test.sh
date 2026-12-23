@@ -42,4 +42,6 @@ while read -r netlist line; do
   [[ -z "$netlist" || "$netlist" == \#* ]] && continue
   if grep -qxF "$line" "$build/${netlist%.json}.log"; then echo "ok   $netlist: $line"; else echo "FAIL $netlist: no \"$line\""; failed=1; fi
 done < "$uarch/tests/pack-log.txt"
+# nextpnr's timing analysis against Silinx's, and the critical path's polish
+node "$uarch/ci/test-timing.mjs" "$silinx" "$build" || failed=1
 exit $failed

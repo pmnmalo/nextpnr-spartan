@@ -1,6 +1,8 @@
 set(SOURCES
     constids.inc
     spartan3e.cc
+    polish.cc
+    polish.h
 )
 
 add_nextpnr_himbaechel_microarchitecture(${uarch}

@@ -127,6 +127,8 @@ struct HimbaechelAPI
 
     // Cell delay
     virtual bool getCellDelay(const CellInfo *cell, IdString fromPort, IdString toPort, DelayQuad &delay) const;
+    // A routed connection's delay where it is more than its PIPs' (false: theirs)
+    virtual bool getArcDelayOverride(const NetInfo *net, const PortRef &sink, DelayQuad &delay) const { return false; }
     virtual TimingPortClass getPortTimingClass(const CellInfo *cell, IdString port, int &clockInfoCount) const;
     virtual TimingClockingInfo getPortClockingInfo(const CellInfo *cell, IdString port, int index) const;
 

@@ -39,6 +39,8 @@
 
 #include "himbaechel_helpers.h"
 #include "placer_heap.h"
+#include "polish.h"
+#include "timing.h"
 
 #define GEN_INIT_CONSTIDS
 #define HIMBAECHEL_CONSTIDS "uarch/spartan3e/constids.inc"
@@ -81,6 +83,12 @@ struct Spartan3EImpl : HimbaechelAPI
         specific.add_options()("router2-grow-iter", po::value<int64_t>(),
                                "router 2's iteration from which its congestion weight grows, stalled or not (0: never; "
                                "default 200)");
+        specific.add_options()("polish", po::value<int>(),
+                               "the changes the polish of the critical path may make after routing (0: none; default 300)");
+        specific.add_options()("branch-loads", po::value<int>(),
+                               "the timing analysis counts Silinx's delay per extra branch of a net (0: no; default 1)");
+        specific.add_options()("slicem-delays", po::value<int>(),
+                               "the timing analysis takes a SLICEM's own delays on one (0: no; default 1)");
         return specific;
     }
 
@@ -118,6 +126,9 @@ struct Spartan3EImpl : HimbaechelAPI
                 ctx->settings[ctx->id(setting)] =
                         std::to_string(opts.count(option) ? opts[option].as<int64_t>() : def);
         };
+        auto flag = [&](const char *option) { return !opts.count(option) || opts[option].as<int>() != 0; };
+        count_loads = flag("branch-loads");
+        count_slicem = flag("slicem-delays");
         effort("router1/maxVisitsPerArc", "max-visits-per-arc", 30000);
         effort("router1/maxVisits", "max-visits", 200000000);
         // router 2's iterations at most (router2/maxIter, Silinx #2977): a design it cannot route fails with an error
@@ -3249,7 +3260,7 @@ struct Spartan3EImpl : HimbaechelAPI
                 return 0;
         }
         int dist = std::abs(d.x - s.x) + std::abs(d.y - s.y);
-        delay_t lut_m = src_pin != id_Q && on_slicem_lut(src_bel) ? TILO_SLICEM_EXTRA : 0;
+        delay_t lut_m = slicem_extra(src_bel, s.z % Z_STRIDE, src_pin);
         if (clb_tile[src_bel.tile] && clb_tile[dst_bel.tile]) {
             int k = src_pin == id_Q ? 1 : 0;
             return lut_m + clb_axis(k, 0, d.x - s.x) + clb_axis(k, 1, d.y - s.y) - CLB_AXES[k][0][0];
@@ -3288,13 +3299,21 @@ struct Spartan3EImpl : HimbaechelAPI
     // A LUT of a SLICEM is 55 ps slower than a SLICEL's (Silinx's fpga/timing.js SPEED_4 Tilo [0.704, 0.759], ISE's
     // speed file -4); the chip database's LUT4 has one arc, a SLICEL's, for every site, so the placer is told here, and
     // keeps the critical paths' LUTs off the SLICEMs (Silinx #2982: its fpu-adder's period 2.4 % shorter on the mean of
-    // 4 seeds, iwls05-sasc's and simple-spi's 1.0 % and 1.1 % of 16). The timing analysis and the router keep the chip
-    // database's arc.
+    // 4 seeds, iwls05-sasc's and simple-spi's 1.0 % and 1.1 % of 16).
     static constexpr delay_t TILO_SLICEM_EXTRA = 55;
-    bool on_slicem_lut(BelId bel) const
+    // (The analysis and the router have a placed SLICEM's own delays: slice_delays.) The same for its F5 multiplexer's way
+    // to X (Tif5x [1.025, 1.152], 55 ps of it the LUT's) and FFY's clock to YQ (TckoY [0.587, 0.652]).
+    static constexpr delay_t TIF5X_SLICEM_EXTRA = 72, TCKOY_SLICEM_EXTRA = 65;
+    delay_t slicem_extra(BelId bel, int z, IdString pin) const
     {
-        if (ctx->getBelType(bel) != id_LUT4)
-            return false;
+        delay_t extra = z == Z_FLUT || z == Z_GLUT ? (pin != id_Q ? TILO_SLICEM_EXTRA : 0)
+                        : z == Z_F5MUX             ? TIF5X_SLICEM_EXTRA
+                        : z == Z_FFY               ? TCKOY_SLICEM_EXTRA
+                                                   : 0;
+        return extra && clb_tile[bel.tile] && on_slicem(bel) ? extra : 0;
+    }
+    bool on_slicem(BelId bel) const
+    {
         Loc l = ctx->getBelLocation(bel);
         return ctx->getBelByLocation(Loc(l.x, l.y, (l.z / Z_STRIDE) * Z_STRIDE + Z_FMEM)) != BelId();   // a SLICEM's MEM16F
     }
@@ -3499,8 +3518,142 @@ struct Spartan3EImpl : HimbaechelAPI
         }
     }
 
+    // ------------------------------------------------------------------ the delays of Silinx's analysis
+    // (Silinx #2982) Its model, fitted to ISE's (fpga/timing.js SPEED_4), has two things the PIPs' and the cells' delays
+    // of the chip database leave out, without which the timing analysis here takes another path as the critical one: each
+    // branch a net takes off a wire beyond the first makes that wire slower for all its loads (fitted to reportgen
+    // -delay), and a SLICEM's logic is slower than a SLICEL's (trce's).
+    bool count_loads = true, count_slicem = true; // (-o branch-loads=0, -o slicem-delays=0: without)
+
+    // a branch's load on the wire a PIP drives, by the wire's class, which the PIP's delay tells (SPEED_4.wire: the chip
+    // database keeps no names of its classes); -1: no wire of the general routing
+    static delay_t wire_load(delay_t pip_delay)
+    {
+        switch (pip_delay) {
+        case 345:
+            return 27; // OMUX
+        case 269:
+            return 13; // a double
+        case 350:
+            return 18; // a hex
+        case 208:
+            return 213; // an input multiplexer
+        case 445: // a long line
+        case 414: // a global clock's
+        case 162: // an IOB's
+        case 300:
+        case 240: // a block RAM's or a multiplier's input
+            return 0;
+        default:
+            return -1;
+        }
+    }
+    static constexpr delay_t SOURCE_LOAD = 49; // the driver's pin
+
+    // the load of each branch of a routed net beyond the first off one of its wires, and whether a PIP off that wire is a
+    // branch (at the driver only the general routing's are: not a LUT's own ways inside its slice)
+    delay_t branch_load(const NetInfo *net, WireId wire, bool &at_source) const
+    {
+        PipId pip = net->wires.at(wire).pip;
+        at_source = true;
+        if (pip == PipId())
+            return SOURCE_LOAD;
+        delay_t load = wire_load(ctx->getPipDelay(pip).maxDelay());
+        at_source = load < 0 && net->wires.at(ctx->getPipSrcWire(pip)).pip == PipId();
+        return at_source ? SOURCE_LOAD : std::max<delay_t>(load, 0);
+    }
+    bool is_branch(PipId pip, bool at_source) const
+    {
+        return !at_source || wire_load(ctx->getPipDelay(pip).maxDelay()) >= 0;
+    }
+
+    // A global clock reaches all its loads at once, as in Silinx's analysis and trce's (no skew): the global lines' delay,
+    // without the input multiplexer a block RAM's or a multiplier's clock takes from them, 0.21 ns that made each path
+    // from a block RAM longer. Not a load the general routing takes the clock to: its PIPs' delay.
+    bool global_clock_delay(const NetInfo *net, const PortRef &sink, DelayQuad &delay) const
+    {
+        WireId source = ctx->getNetinfoSourceWire(net);
+        delay_t d = 0;
+        for (WireId dst : ctx->getNetinfoSinkWires(net, sink))
+            for (WireId w = dst; w != source;) {
+                auto it = net->wires.find(w);
+                if (it == net->wires.end() || it->second.pip == PipId())
+                    return false; // (not routed yet)
+                delay_t pip = ctx->getPipDelay(it->second.pip).maxDelay();
+                if (pip != 0 && pip != 208 && pip != 414) // (an input multiplexer, a global line: wire_load)
+                    return false;
+                d += pip == 414 ? pip : 0;
+                w = ctx->getPipSrcWire(it->second.pip);
+            }
+        delay = DelayQuad(d);
+        return true;
+    }
+
+    bool getArcDelayOverride(const NetInfo *net, const PortRef &sink, DelayQuad &delay) const override
+    {
+        if (!count_loads)
+            return false;
+        if (on_global(net) && has_prefix(sink.port.str(ctx), "CLK"))
+            return global_clock_delay(net, sink, delay);
+        if (on_global(net) || has_prefix(sink.port.str(ctx), "CLK"))
+            return false;
+        WireId source = ctx->getNetinfoSourceWire(net);
+        delay_t worst = 0;
+        for (WireId dst : ctx->getNetinfoSinkWires(net, sink)) {
+            delay_t d = 0;
+            for (WireId w = dst; w != source;) {
+                auto it = net->wires.find(w);
+                if (it == net->wires.end() || it->second.pip == PipId())
+                    return false; // (not routed yet)
+                d += ctx->getPipDelay(it->second.pip).maxDelay() + ctx->getWireDelay(w).maxDelay();
+                w = ctx->getPipSrcWire(it->second.pip);
+                if (!net->wires.count(w))
+                    return false;
+                bool at_source;
+                delay_t load = branch_load(net, w, at_source);
+                if (load == 0)
+                    continue;
+                int branches = 0;
+                for (PipId pip : ctx->getPipsDownhill(w)) {
+                    auto to = net->wires.find(ctx->getPipDstWire(pip));
+                    if (to != net->wires.end() && to->second.pip == pip && is_branch(pip, at_source))
+                        branches++;
+                }
+                d += load * std::max(0, branches - 1);
+            }
+            worst = std::max(worst, d);
+        }
+        delay = DelayQuad(worst);
+        return true;
+    }
+
+    // The placed slices' cells take their own delays: those of a SLICEM on one, FFY's clock to YQ
+    void slice_delays()
+    {
+        if (!count_slicem || !ctx->speed_grade)
+            return;
+        static const std::set<std::string> logic = {"LUT4", "MUXF5", "MUXF6", "MUXF7", "MUXF8", "MUXCY", "MUXCYF",
+                                                    "MUXCYG", "XORCY", "XORCYF", "XORCYG", "FF", "FFN"};
+        for (auto &cell : ctx->cells) {
+            CellInfo *ci = cell.second.get();
+            if (ci->bel == BelId() || ci->timing_index == -1)
+                continue;
+            std::string type = IdString(ctx->speed_grade->cell_types[ci->timing_index].type_variant).str(ctx);
+            if (!logic.count(type))
+                continue;
+            if (ctx->getBelType(ci->bel) == id_FF && ctx->getBelLocation(ci->bel).z % Z_STRIDE == Z_FFY)
+                type += "Y";
+            if (on_slicem(ci->bel))
+                type += "M";
+            int index = ctx->get_cell_timing_idx(ctx->id(type));
+            if (index != -1) // (-1: a chip database before them)
+                ci->timing_index = index;
+        }
+    }
+
     void preRoute() override
     {
+        slice_delays();
         vcc_carry_ins();
         route_constants();
         block_di_on_carry_in();
@@ -3534,6 +3687,26 @@ struct Spartan3EImpl : HimbaechelAPI
             if (net->wires.size() == 1)
                 ctx->unbindWire(source);
         }
+    }
+
+    // The polish of the critical path (polish.cc, Silinx #2982; -o polish=0: none), and the timing report again
+    void postRoute() override
+    {
+        const auto &opts = ctx->args.options;
+        auto option = [&](const char *name, int def) { return opts.count(name) ? opts[name].as<int>() : def; };
+        PolishCfg cfg;
+        cfg.changes = option("polish", cfg.changes);
+        cfg.load = [this](const NetInfo *net, WireId wire, bool &at_source) {
+            return count_loads ? branch_load(net, wire, at_source) : (at_source = false, delay_t(0));
+        };
+        cfg.is_branch = [this](PipId pip, bool at_source) { return is_branch(pip, at_source); };
+        cfg.pip_ok = [this](PipId pip) { return checkPipAvail(pip); };
+        if (cfg.changes <= 0)
+            return;
+        polish_critical_path(ctx, cfg);
+        if (!ctx->checkRoutedDesign())
+            log_error("the critical path's polish left the design unrouted.\n");
+        timing_analysis(ctx, true, true, true, true, true);
     }
 
     // ------------------------------------------------------------------ validity
