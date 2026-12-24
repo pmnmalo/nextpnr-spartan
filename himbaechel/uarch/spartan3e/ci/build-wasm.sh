@@ -9,7 +9,7 @@ root=$(pwd)
 silinx=$(cd "$1" && pwd)
 work=$(mkdir -p "${2:-wasm-build}" && cd "${2:-wasm-build}" && pwd)
 uarch="$root/himbaechel/uarch/spartan3e"
-devices="xc3s100e:cp132 xc3s250e:cp132 xc3s500e:fg320 xc3s1200e:fg320"
+devices="xc3s100e:cp132 xc3s250e:cp132 xc3s500e:fg320 xc3s1200e:fg320 xc3s1600e:fg320"
 cd "$work"
 
 # the WASI SDK 34: C++ exceptions as WebAssembly exceptions (nextpnr needs them since it dropped its WASI workarounds,

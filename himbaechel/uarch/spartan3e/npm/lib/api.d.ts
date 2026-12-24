@@ -80,7 +80,7 @@ export const commands: {
 /** The package's version (as in its package.json: 1.6.0). */
 export const version: string;
 
-/** The devices whose chip databases the package has (xc3s100e, xc3s250e, xc3s500e, xc3s1200e): a minor version may add some. */
+/** The devices whose chip databases the package has (xc3s100e, xc3s250e, xc3s500e, xc3s1200e, xc3s1600e): a minor version may add some. */
 export const devices: string[];
 
 /** The device of a part name, in lower case (xc3s250ecp132-4 -> xc3s250e); throws for a device without a chip database. */

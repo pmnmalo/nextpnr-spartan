@@ -35,7 +35,7 @@ check(meta.exports?.types === './lib/api.d.ts' && meta.exports?.default === './g
 check(fs.readFileSync(path.join(pkg, 'CHANGELOG.md'), 'utf8').includes(`\n## ${api.version.replace(/-.*/, '')}\n`), `CHANGELOG.md: a section ## ${api.version.replace(/-.*/, '')}`);
 
 // the devices, their chip databases' files, deviceOf, chipdbUrl
-const DEVICES = ['xc3s100e', 'xc3s250e', 'xc3s500e', 'xc3s1200e'];
+const DEVICES = ['xc3s100e', 'xc3s250e', 'xc3s500e', 'xc3s1200e', 'xc3s1600e'];
 check(DEVICES.every(d => api.devices.includes(d)), `devices: ${api.devices.join(', ')} (1.0.0's at least)`);
 for (const d of api.devices) check(fs.existsSync(path.join(pkg, 'chipdb', `chipdb-${d}.bin.gz`)), `chipdb/chipdb-${d}.bin.gz`);
 check(api.deviceOf('xc3s250ecp132-4') === 'xc3s250e' && api.deviceOf('XC3S1200EFG320-5') === 'xc3s1200e', 'deviceOf: a part\'s device, in lower case');
