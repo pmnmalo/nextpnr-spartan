@@ -6,7 +6,8 @@ nextpnr-himbaechel with the Xilinx Spartan-3E micro-architecture (`spartan3e`), 
 [pmnmalo/nextpnr-spartan](https://github.com/pmnmalo/nextpnr-spartan) (branch `silinx`,
 `himbaechel/uarch/spartan3e/`), which says how it is built.
 
-Devices: the XC3S100E, XC3S250E (CP132), XC3S500E and XC3S1200E (FG320): the Digilent Basys2 and Nexys2 boards.
+Devices: the XC3S100E, XC3S250E (CP132), XC3S500E, XC3S1200E and (1.7.0) XC3S1600E (FG320): the Digilent Basys2 and
+Nexys2 boards, and the Pano Logic G1.
 
 ```js
 import { runNextpnrHimbaechelSpartan3e, chipdb, Exit } from '@silinx/nextpnr-himbaechel-spartan3e';

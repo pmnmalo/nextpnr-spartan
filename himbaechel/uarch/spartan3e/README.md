@@ -201,6 +201,7 @@ Sizes (2026-10-30):
   | XC3S250E | 5.3 MB | 24.3 MB |
   | XC3S500E | 5.5 MB | 27.0 MB |
   | XC3S1200E | 6.1 MB | 32.3 MB |
+  | XC3S1600E (2026-12-25) | 6.7 MB | 39.5 MB |
 
 - the npm package: 19.6 MB.
 

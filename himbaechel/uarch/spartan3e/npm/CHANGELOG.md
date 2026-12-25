@@ -4,6 +4,17 @@ Its versions follow [semantic versioning](https://semver.org/) on the interface 
 ("The interface", "Stability"). Each one is the fork's tag `v<version>`, its GitHub release (the package and the chip
 databases) and its npm package. A version's changes are written here before it is tagged.
 
+## 1.7.0
+
+The XC3S1600E (FG320), the Pano Logic G1's, proposed and added by Martijn Vervoort (Quiddle11) (pmnmalo/Silinx#10099).
+- `devices` has `xc3s1600e`, and the package its chip database, `chipdb-xc3s1600e.bin.gz` (6.7 MB, 39.5 MB unpacked).
+- The chip databases are built from Silinx's d7b1ddd7 (`SILINX_REF`; a22ac71e before), the first with that die's data.
+  **The other four dies' databases change with it:** the delays Silinx has fitted to ISE's since then (the pads by I/O
+  standard, the registers in the IOBs, the block RAMs' addresses, the carry outs), and the DCM tiles' switches measured
+  since (pmnmalo/Silinx#10249, #10380), which the router may use. A design's placement, routing and reported frequency may
+  differ from 1.6.0's with the same seed: 20 of the 33 runs of the test netlists on the XC3S250E do, from 5.4 % lower
+  (ffcarry) to 5.8 % higher (feat_dcm), 0.1 % higher on average, all above their floors.
+
 ## 1.6.0
 
 The timing analysis agrees with Silinx's, and the critical path is polished after the routing (pmnmalo/Silinx#2982).
