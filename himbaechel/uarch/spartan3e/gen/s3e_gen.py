@@ -168,8 +168,8 @@ def add_carry(tt, s, w, m=""):
         di, xo = f"S{s}_DI{side}", f"S{s}_XOR{side}"
         tt.create_wire(di, "CARRY")
         tt.create_wire(xo, "CARRY")
-        tt.create_pip(w[pin1], di, timing_class="SITE")    # CY0F / CY0G: pin 1 of the LUT ...
-        tt.create_pip(w[byp], di, timing_class="SITE")     # ... or BX / BY (a constant: the cell's CY0)
+        tt.create_pip(w[pin1], di, timing_class=f"DIPIN{side}{m}")    # CY0F / CY0G: pin 1 of the LUT ...
+        tt.create_pip(w[byp], di, timing_class=f"DIBYP{side}{m}")     # ... or BX / BY (a constant: the cell's CY0)
         cy = tt.create_bel(f"S{s}_CYMUX{side}", "MUXCY", z=z + zm)
         tt.add_bel_pin(cy, "CI", carry_in, PinType.INPUT)
         tt.add_bel_pin(cy, "DI", di, PinType.INPUT)
@@ -361,8 +361,15 @@ def set_slice_timings(ch, tm, sl, m):
     to_cyf = (sl["Topcyf"] - sl["Tbyp"] + sl["Topy"] - sl["Tciny"] + sl["Topxb"] - sl["Tcinxb"]) / 3
     di_cyf = (sl["TopcyfDI"] - sl["Tbyp"] + sl["TopxbDI"] - sl["Tcinxb"]) / 2
     ch.timing.set_pip_class("4", "XB" + m, ps(sl["Tcinxb"]))
-    for name, ci, s, di in (("MUXCYF", 0, to_cyf - sl["Tilo"], di_cyf + pin1),
-                            ("MUXCYG", sl["Tbyp"], sl["Topcyg"] - sl["Tilo"], sl["TopcygDI"] + pin1)):
+    # a MUXCY's DI from pin 1 of the LUT or from BX / BY: the arc takes the shorter way, each way's PIP the rest (a PIP's
+    # delay is not negative). BX on F: the mean of COUT (Tbxcy), XB (Tbxxb) and Y (Tbxy) beyond CIN's, as to_cyf
+    di_f = (di_cyf + pin1, (sl["Tbxcy"] - sl["Tbyp"] + sl["Tbxxb"] - sl["Tcinxb"] + sl["Tbxy"] - sl["Tciny"]) / 3 + base)
+    di_g = (sl["TopcygDI"] + pin1, sl["Tbycy"] + base)
+    for side, (a, b) in (("F", di_f), ("G", di_g)):
+        ch.timing.set_pip_class("4", f"DIPIN{side}{m}", ps(a - min(a, b)))
+        ch.timing.set_pip_class("4", f"DIBYP{side}{m}", ps(b - min(a, b)))
+    for name, ci, s, di in (("MUXCYF", 0, to_cyf - sl["Tilo"], min(di_f)),
+                            ("MUXCYG", sl["Tbyp"], sl["Topcyg"] - sl["Tilo"], min(di_g))):
         for v in (name, "MUXCY") if name == "MUXCYF" else (name,):
             cy = ch.timing.add_cell_variant("4", v + m)
             cy.add_comb_arc("CI", "O", ps(ci))

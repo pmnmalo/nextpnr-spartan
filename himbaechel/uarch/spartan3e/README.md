@@ -123,7 +123,8 @@ Two optional inputs come from Silinx's scripts (`packages/silinx-fpga/research/n
   node it drives; the LUT and flip-flop arcs come from the slice's delays. The carry's are its side's (MUXCYF / MUXCYG,
   XORCYF / XORCYG, the variant each stage's cell gets when the chain is packed) and XB's own PIP: Silinx's arcs run
   from the slice's pins to COUT, X, Y and XB, nextpnr's through the F stage's carry, so CIN's ways are kept whole and a
-  pin's is the mean of what the three outputs ask beyond them. A SLICEM's logic is slower than a SLICEL's (`SLICEM_4`,
+  pin's is the mean of what the three outputs ask beyond them. A MUXCY's DI has a delay per way, pin 1 of the LUT or BX /
+  BY: the shorter in the cell's arc, the rest on the other way's PIP. A SLICEM's logic is slower than a SLICEL's (`SLICEM_4`,
   the second column of Silinx's `SPEED_4.slice`): the cells placed on one take their variants ending in `M` before the
   routing, and FFY those of its own clock to YQ. Each branch a net takes off a wire beyond the first makes that wire
   slower for all its loads, as in Silinx's model: the timing analysis counts it on the routed connections

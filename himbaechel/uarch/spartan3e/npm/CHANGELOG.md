@@ -12,8 +12,11 @@ The XC3S1600E (FG320), the Pano Logic G1's, proposed and added by Martijn Vervoo
   **The other four dies' databases change with it:** the delays Silinx has fitted to ISE's since then (the pads by I/O
   standard, the registers in the IOBs, the block RAMs' addresses, the carry outs), and the DCM tiles' switches measured
   since (pmnmalo/Silinx#10249, #10380), which the router may use. A design's placement, routing and reported frequency may
-  differ from 1.6.0's with the same seed: 20 of the 33 runs of the test netlists on the XC3S250E do, from 5.4 % lower
-  (ffcarry) to 5.8 % higher (feat_dcm), 0.1 % higher on average, all above their floors.
+  differ from 1.6.0's with the same seed: 22 of the 33 runs of the test netlists on the XC3S250E do, with the carry's
+  delays below too, from 7.1 % lower (bscan) to 7.5 % higher (bram_di), 0.2 % higher on average, all above their floors.
+- The timing of a carry chain's data input (a `MUXCY`'s `DI`) through BX or BY: its own delay, no longer that of the
+  LUT's pin 1. Through BY it was up to 0.25 ns too long, so the period reported could be longer than the design's
+  (bram_di: 6.12 ns where Silinx's analysis of the same routing gives 5.98; now the two agree).
 
 ## 1.6.0
 
