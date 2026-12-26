@@ -4,6 +4,20 @@ Each version is the fork's tag `spartan6-v<version>`, its GitHub release (the pa
 npm package. A version's changes are written here before it is tagged. Before 1.0.0 a minor version may change the
 interface the [README](README.md) describes.
 
+## 0.8.0
+
+- Tri-state and bidirectional pads (pmnmalo/Silinx#10755), as an I²C bus's SDA: they stopped with "Failed to route arc" on
+  every pad, for the switches to a pad's T were not in the chip databases. They are now, with ISE's bits, and an OLOGIC2 takes
+  a pad's data (D1 -> OQ) and its enable (T1 -> TQ), two nets.
+- The delays of Silinx's timing model as it is now, among them the wires to and from the pads by the device's edge and the
+  wires to a pad's T (pmnmalo/Silinx#10781, pmnmalo/Silinx#10755), fitted to ISE's. `SILINX_REF` moves to Silinx's main at
+  ca81df43 (was abcec7e9). An ordinary design may be placed and routed otherwise: Silinx's 12 examples on the four Spartan-6
+  boards keep their size, their periods 0.6 % shorter on average (from 8.4 % shorter to 5.5 % longer).
+- Tests: `pad_bidir_xc6slx16.json`, `_xc6slx45` and `_xc6slx9` (`tests/pads.txt`), both pads of an I/O tile of each kind. The
+  test netlists' frequencies in WebAssembly: blinky 183.42 MHz (was 169.52), blinky_placed 176.49 (171.67), stopwatch 102.43
+  (101.21), stopwatch_free 102.03 (98.87), bscan 173.22 (179.86), blinky_pad_routed 149.10 (177.90: by seed, 149 to 182 now
+  and 161 to 178 before).
+
 ## 0.7.2
 
 - A CARRY4's slice whose storage element is a gate (AND2L) for a stage's sum beside its carry out: every other stage
