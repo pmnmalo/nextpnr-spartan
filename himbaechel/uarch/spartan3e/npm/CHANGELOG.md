@@ -4,6 +4,24 @@ Its versions follow [semantic versioning](https://semver.org/) on the interface 
 ("The interface", "Stability"). Each one is the fork's tag `v<version>`, its GitHub release (the package and the chip
 databases) and its npm package. A version's changes are written here before it is tagged.
 
+## 1.7.0
+
+The XC3S1600E (FG320), the Pano Logic G1's, proposed and added by Martijn Vervoort (Quiddle11) (pmnmalo/Silinx#10099).
+- `devices` has `xc3s1600e`, and the package its chip database, `chipdb-xc3s1600e.bin.gz` (6.7 MB, 39.5 MB unpacked).
+- The chip databases are built from Silinx's b556a233 (`SILINX_REF`; a22ac71e before), the first with that die's data.
+  **The other four dies' databases change with it:** the delays Silinx has fitted to ISE's since then (the pads by I/O
+  standard, the registers in the IOBs, the block RAMs' addresses, the carry outs), and the DCM tiles' switches measured
+  since (pmnmalo/Silinx#10249, #10380), which the router may use. A design's placement, routing and reported frequency may
+  differ from 1.6.0's with the same seed: 21 of the 33 runs of the test netlists on the XC3S250E do, with the carry's
+  delays below too, from 15.2 % lower (ffcarry) to 8.3 % higher (bram_di), 0.2 % higher on average, all above their floors.
+  ffcarry's is its seed's: 1.6.0's fastest of seeds 1-16, now among the slowest; its mean period over them is 1.8 % longer, within 4.3.
+- The timing of a carry chain's data input (a `MUXCY`'s `DI`) through BX or BY: its own delay, no longer that of the
+  LUT's pin 1. Through BY it was up to 0.25 ns too long, so the period reported could be longer than the design's
+  (bram_di: 6.12 ns where Silinx's analysis of the same routing gives 5.98; now the two agree).
+- That input's delay from pin 1 of the LUT, when the LUT does not read it, is ISE's own (pmnmalo/Silinx#11021): 0.953 ns to the carry
+  out on F and 0.888 on G, 1.162 and 1.131 before. A SLICEM's delays are read from Silinx's timing file (`sliceM`, which it must now
+  have), no longer from a copy in the generator.
+
 ## 1.6.0
 
 The timing analysis agrees with Silinx's, and the critical path is polished after the routing (pmnmalo/Silinx#2982).

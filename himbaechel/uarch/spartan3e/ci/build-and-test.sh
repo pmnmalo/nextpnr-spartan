@@ -12,7 +12,8 @@ uarch=$(cd "$(dirname "$0")/.." && pwd)
 data="$build/silinx-data"
 mkdir -p "$data"
 research="$silinx/packages/silinx-fpga/research/nextpnr-s3e"
-python3 "$uarch/ci/test-gen.py" "$silinx/packages/silinx-fpga/devices/xc3s100ecp132-4.json.gz" "$data/test-gen"
+node "$research/export-timing.mjs" xc3s100ecp132-4 "$data/test-gen-timing.json"
+python3 "$uarch/ci/test-gen.py" "$silinx/packages/silinx-fpga/devices/xc3s100ecp132-4.json.gz" "$data/test-gen" "$data/test-gen-timing.json"
 node "$research/export-unknown-pips.mjs" xc3s250ecp132-4 "$data/unknown-pips-xc3s250e.json"
 node "$research/export-timing.mjs" xc3s250ecp132-4 "$data/timing-xc3s250e.json"
 cmake -S . -B "$build" -DARCH=himbaechel -DHIMBAECHEL_UARCH=spartan3e -DBUILD_PYTHON=OFF -DBUILD_GUI=OFF \
