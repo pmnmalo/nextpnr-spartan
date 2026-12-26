@@ -9,7 +9,7 @@ on:
 
 env:
   # Silinx's commit whose device graphs, bit database and delay model the chip database is built from
-  SILINX_REF: d7b1ddd79d05f2b7df06a2770768c0b63f0f31b4
+  SILINX_REF: b556a233116cbff6527170f6315404197999e64c
 
 jobs:
   build-and-test:

@@ -328,18 +328,6 @@ def ps(ns):
     return TimingValue(max(0, round(ns * 1000)))
 
 
-# A SLICEM's logic, in ns at -4 (Silinx's fpga/timing.js SPEED_4.slice, its second column, trce's: the timing file has the
-# first, a SLICEL's; its "sliceM", when it has one, goes before this)
-SLICEM_4 = {
-    "Tilo": 0.759, "Tif5": 1.033, "Tif5x": 1.152, "Tbxf5": 0.687, "Tbxx": 0.806, "Tinafx": 0.364, "Tif6y": 0.409,
-    "Tbyfx": 0.687, "Tbyy": 0.85, "Topcyf": 1.162, "Topcyg": 1.131, "TopcyfDI": 1.162, "TopcygDI": 1.131,
-    "Tbycy": 0.945, "Tbxcy": 1.106, "Tbyp": 0.13, "Tcinx": 0.497, "Tciny": 0.883, "Topx": 1.118, "Topy": 1.732,
-    "Togy": 1.288, "Tbxxor": 1, "Tbxy": 1.676, "TckoX": 0.592, "TckoY": 0.652, "Tcinxb": 0.495, "Topxb": 1.344,
-    "TopxbDI": 1.135, "Tbxxb": 1.288, "Tdxck": 0.133, "Tdick": 0.36, "Tdyck": 0.382, "Tceck": 0.555, "Tsrck": 0.91,
-    "Tckdx": 0.047, "Tckdi": 0.134, "Tckdy": 0.152, "Tckce": 0.069, "Tcksr": 0.491,
-}
-
-
 def set_slice_timings(ch, tm, sl, m):
     """The logic of a SLICEL (m: "") or of a SLICEM ("M", the ending of its classes and variants)."""
     base, low = tm["base"], min(tm["lutPin"])
@@ -406,7 +394,7 @@ def set_slice_timings(ch, tm, sl, m):
 def set_timings(ch, tm):
     """Silinx's model, speed grade -4: the PIPs by the class of the node they drive; the slice's delays."""
     sl, base = tm["slice"], tm["base"]
-    slm = tm.get("sliceM", SLICEM_4)
+    slm = tm["sliceM"]   # (a SLICEM's, slower: trce's, as a SLICEL's)
     for c, d in enumerate(tm["wire"]):
         ch.timing.set_pip_class("4", f"W_{c}", ps(d))
     ch.timing.set_pip_class("4", "SITE", ps(0))
