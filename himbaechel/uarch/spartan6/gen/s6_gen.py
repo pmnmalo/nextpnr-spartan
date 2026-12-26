@@ -92,6 +92,8 @@ def main():
         s = sites_at.get(a, sites_at.get(b))
         if not m or s is None:
             return None
+        if m.group(3) == "OLOGIC2" and m.group(1) == "T1" and m.group(2) == "TQ":
+            return flags   # (a tri-state pad's enable, beside its data's D1 -> OQ: two nets through a site with no BEL)
         if m.group(3) in FREE_ROUTETHRU:
             return flags | FLAG_RT_FREE | (s << FLAG_SITE_SHIFT)
         if m.group(3).startswith("SLICE") and m.group(1) == "COUT" and m.group(2) == "DMUX":
