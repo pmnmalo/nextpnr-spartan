@@ -321,13 +321,18 @@ Arcs slice_arcs(const SliceCfg &cfg)
         if (om.size() >= 2 && om.substr(om.size() - 2) == "5Q") {
             a.clk_to_out.push_back({L + "MUX", T("Tcko")});
             clocked = true;
-        } else if (!om.empty())
+        } else if (!om.empty() && om != "MC31")   // (MC31: a shift register's last stage, the clock's: below)
             for (auto &x : source(om, k))
                 a.comb.push_back({x.first, L + "MUX", x.second});
-        // a shift register: its data in before the clock, its output after it
+        // a shift register: its data in before the clock (an SRLC32E's on the bypass), its output after it, and its last
+        // stage (Q31, MC31 on DMUX: the A LUT's), the next one's data in a chain (pmnmalo/Silinx#11082)
+        if (om == "MC31") {
+            clocked = true;
+            a.clk_to_out.push_back({L + "MUX", ty("Treg31", "^Treg31$", 0.927)});
+        }
         if (get(L + "6RAMMODE").rfind("SRL", 0) == 0) {
             clocked = true;
-            a.setup.push_back({L + "I", T("Tds")});
+            a.setup.push_back({get(L + "6RAMMODE") == "SRL32" ? L + "X" : L + "I", T("Tds")});
             a.clk_to_out.push_back({L, T("Tshcko")});
             if (om == "O6")
                 a.clk_to_out.push_back({L + "MUX", T("Tshcko")});

@@ -92,7 +92,8 @@ kind of cell the packer takes), and the pads' rules. It also routes, on their de
 database has it (its `bitdb/s6/s6-pips-held.json`, which `export-unknown-pips.mjs` counts as known: pmnmalo/Silinx#3349),
 and Silinx's traffic example on the XC6SLX9's pads in each of its packages: the CSG324 (the Numato Mimas V2's,
 pmnmalo/Silinx#7066) and the TQG144 (the EDGE Spartan 6's, pmnmalo/Silinx#7364); and bidirectional pads, both of an I/O
-tile of each kind (pmnmalo/Silinx#10755).
+tile of each kind (pmnmalo/Silinx#10755); and shift registers of 32 to 128 bits, their SRLC32Es in a chain
+(pmnmalo/Silinx#11082).
 
 A device's chip database may hold several packages of its die (`HIMBAECHEL_SPARTAN6_DEVICES`'s `device:package+package`,
 the generator's `--package`): the first package's description gives the die, each other one its bonded pads at the

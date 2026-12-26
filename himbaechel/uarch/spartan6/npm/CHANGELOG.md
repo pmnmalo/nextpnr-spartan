@@ -13,6 +13,10 @@ interface the [README](README.md) describes.
   wires to a pad's T (pmnmalo/Silinx#10781, pmnmalo/Silinx#10755), fitted to ISE's. `SILINX_REF` moves to Silinx's main at
   ca81df43 (was abcec7e9). An ordinary design may be placed and routed otherwise: Silinx's 12 examples on the four Spartan-6
   boards keep their size, their periods 0.6 % shorter on average (from 8.4 % shorter to 5.5 % longer).
+- Shift registers of 64 bits or more (pmnmalo/Silinx#11082): they stopped with "Timing analysis failed due to combinational
+  loops". An SRLC32E's last stage, on DMUX (MC31), was timed as the slice's bypass DX passed through, a loop where DMUX goes
+  to DX, the next SRLC32E's data. It comes after the clock now, and an SRLC32E's data on the bypass before it. A design with
+  no SRLC32E is packed, placed and routed as before. Tests: `srl_32_xc6slx16.json`, `srl_64`, `srl_96`, `srl_128`.
 - Tests: `pad_bidir_xc6slx16.json`, `_xc6slx45` and `_xc6slx9` (`tests/pads.txt`), both pads of an I/O tile of each kind. The
   test netlists' frequencies in WebAssembly: blinky 183.42 MHz (was 169.52), blinky_placed 176.49 (171.67), stopwatch 102.43
   (101.21), stopwatch_free 102.03 (98.87), bscan 173.22 (179.86), blinky_pad_routed 149.10 (177.90: by seed, 149 to 182 now
