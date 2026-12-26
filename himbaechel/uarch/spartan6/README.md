@@ -63,7 +63,8 @@ driving the node, so a path's delay is Silinx's (a timing file without node clas
 it drives). A PIP's flags
 say what `spartan6.cc` checks:
 - a global clock, or a pad into its global buffer, stays off the general interconnect;
-- a route-through of the I/O logic or a BUFH is for one net, on a site with no cell;
+- a route-through of the I/O logic or a BUFH is for one net, on a site with no cell; but an OLOGIC2's T1 -> TQ, a tri-state
+  pad's enable, which goes beside its data's D1 -> OQ, another net (pmnmalo/Silinx#10755);
 - COUT -> DMUX is only for that slice's own carry out, when DMUX is free.
 
 ## Timing
@@ -90,7 +91,8 @@ kind of cell the packer takes), and the pads' rules. It also routes, on their de
 (no warning): a port LOC'd on a pad whose path goes through a PIP Silinx keeps out of its own flow until this chip
 database has it (its `bitdb/s6/s6-pips-held.json`, which `export-unknown-pips.mjs` counts as known: pmnmalo/Silinx#3349),
 and Silinx's traffic example on the XC6SLX9's pads in each of its packages: the CSG324 (the Numato Mimas V2's,
-pmnmalo/Silinx#7066) and the TQG144 (the EDGE Spartan 6's, pmnmalo/Silinx#7364).
+pmnmalo/Silinx#7066) and the TQG144 (the EDGE Spartan 6's, pmnmalo/Silinx#7364); and bidirectional pads, both of an I/O
+tile of each kind (pmnmalo/Silinx#10755).
 
 A device's chip database may hold several packages of its die (`HIMBAECHEL_SPARTAN6_DEVICES`'s `device:package+package`,
 the generator's `--package`): the first package's description gives the die, each other one its bonded pads at the
