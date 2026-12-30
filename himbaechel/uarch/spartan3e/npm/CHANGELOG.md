@@ -4,6 +4,18 @@ Its versions follow [semantic versioning](https://semver.org/) on the interface 
 ("The interface", "Stability"). Each one is the fork's tag `v<version>`, its GitHub release (the package and the chip
 databases) and its npm package. A version's changes are written here before it is tagged.
 
+## 1.7.1
+
+A DCM's clock from a pad off its dedicated paths is warned of again, and two DCMs no longer take each other's sites for it
+(pmnmalo/Silinx#11224).
+- 1.7.0's chip databases name a hex line that turns at the die's top or bottom edge by the edge tile (`TBTERM_N6BEG4`),
+  which nextpnr did not take as general routing. Two pads of each die (B8 and C8 on the XC3S100E and XC3S250E, B8 and B9 on
+  the others) were so taken as on a dedicated path to one DCM's CLKIN and CLKFB: the warning was lost, and on the XC3S100E
+  two DCMs whose clocks come from the pads B8 and A10 changed sites.
+- Of 239 designs routed on the four dies but the XC3S1600E, with the same seed, 204 are routed as by 1.7.0, and 35, all
+  with a DCM, differently, all within their periods. ISE's DRC passes on six of these.
+- The chip databases are 1.7.0's (the same `SILINX_REF`).
+
 ## 1.7.0
 
 The XC3S1600E (FG320), the Pano Logic G1's, proposed and added by Martijn Vervoort (Quiddle11) (pmnmalo/Silinx#10099).
