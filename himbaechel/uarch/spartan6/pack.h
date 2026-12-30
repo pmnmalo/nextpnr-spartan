@@ -159,7 +159,8 @@ struct PinRef
 struct Inst
 {
     std::string name, kind, type;   // kind: slice, iob, bufg, bram, dsp; type: the site cell's
-    int slice = -1, cell = -1;
+    int slice = -1, cell = -1, cell_t = -1;
+    bool t_only = false;
     std::string port, dir;
 };
 struct PNet

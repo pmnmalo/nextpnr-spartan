@@ -29,7 +29,7 @@ if (NOT SILINX_DEVICES)
 endif()
 
 # (device:package[+package…]: the first package's description the die's, the others' their pads, pmnmalo/Silinx#7364)
-set(ALL_HIMBAECHEL_SPARTAN6_DEVICES xc6slx9:csg324+tqg144 xc6slx16:csg324 xc6slx45:csg324)
+set(ALL_HIMBAECHEL_SPARTAN6_DEVICES xc6slx9:csg324+tqg144 xc6slx16:csg324 xc6slx45:csg324 xc6slx100:fgg484 xc6slx150:fgg484)
 set(HIMBAECHEL_SPARTAN6_DEVICES xc6slx16:csg324 CACHE STRING
     "Include support for these Spartan-6 devices (available: ${ALL_HIMBAECHEL_SPARTAN6_DEVICES})")
 message(STATUS "Enabled Himbaechel-Spartan6 devices: ${HIMBAECHEL_SPARTAN6_DEVICES}")

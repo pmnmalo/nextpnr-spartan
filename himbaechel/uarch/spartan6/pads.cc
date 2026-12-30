@@ -31,8 +31,8 @@ namespace s6 {
 
 namespace {
 
-// a PIP's flags (gen/s6_gen.py): the route-throughs
-constexpr uint32_t FLAG_RT = 2 | 4;
+// a PIP's flags (gen/s6_gen.py): the general interconnect and the route-throughs
+constexpr uint32_t FLAG_RT = 1 | 2 | 4;
 
 // a tile's type, as Silinx's device graph names it (the chip database's name less its "_<template>[_<variant>]")
 std::string tile_type(Context *ctx, int tile)
@@ -47,9 +47,9 @@ std::string tile_type(Context *ctx, int tile)
 int vcco_of(const std::string &std)
 {
     static const std::vector<std::pair<int, std::regex>> table = {
-            {33, std::regex("LVTTL|LVCMOS33|PCI33_3|PCI66_3")},
+            {33, std::regex("LVTTL|LVCMOS33|PCI33_3|PCI66_3|LVDS_33|TMDS_33")},
             {25, std::regex("LVCMOS25|LVDS_25|BLVDS_25|LVPECL_25|RSDS_25|MINI_LVDS_25|SSTL2_I|SSTL2_II|DIFF_SSTL2_I|DIFF_SSTL2_II")},
-            {18, std::regex("LVCMOS18|SSTL18_I|DIFF_SSTL18_I|HSTL_I_18|HSTL_III_18|DIFF_HSTL_I_18|DIFF_HSTL_III_18")},
+            {18, std::regex("LVCMOS18|SSTL18_I|SSTL18_II|DIFF_SSTL18_I|DIFF_SSTL18_II|HSTL_I_18|HSTL_III_18|DIFF_HSTL_I_18|DIFF_HSTL_III_18")},
             {15, std::regex("LVCMOS15|HSTL_I|HSTL_III")},
             {12, std::regex("LVCMOS12")}};
     std::string u = std;
@@ -85,8 +85,13 @@ void Pads::init(Context *ctx)
         if (ctx->getBelType(b) != iob || !bonded_pads.count(b))
             continue;
         pads.push_back(b);
-        char side = tile_type(ctx, b.tile)[0];
-        bank[b] = side == 'T' ? 0 : side == 'R' ? 1 : side == 'B' ? 2 : side == 'L' ? 3 : -1;
+        const PadInfoPOD *pi = ctx->get_bel_package_pin(b);
+        if (pi && (pi->flags & 1)) {
+            bank[b] = pi->pad_bank;
+        } else {
+            char side = tile_type(ctx, b.tile)[0];
+            bank[b] = side == 'T' ? 0 : side == 'R' ? 1 : side == 'B' ? 2 : side == 'L' ? 3 : -1;
+        }
         // the buffers the pad's input reaches by the dedicated paths: 14 switches at most, no route-through, no
         // switch in a tile of the general interconnect or of the logic
         std::vector<BelId> hits;
@@ -215,6 +220,43 @@ void place_pads(Context *ctx, const Pads &pads)
         }
         taken.insert(b);
         ci->attrs[id_BEL] = std::string(ctx->nameOfBel(b));
+    }
+
+    // Co-locate ILOGIC2 / OLOGIC2 cells with their paired IOB (z+1 and z+2 in the same tile)
+    IdString id_ILOGIC2 = ctx->id("ILOGIC2"), id_OLOGIC2 = ctx->id("OLOGIC2");
+    for (CellInfo *ci : cells) {
+        if (ci->attrs.count(id_BEL))
+            continue;
+        if (ci->type == id_ILOGIC2) {
+            NetInfo *dn = ci->getPort(ctx->id("D"));
+            CellInfo *iob = dn ? dn->driver.cell : nullptr;
+            if (iob && iob->type == id_IOB && iob->attrs.count(id_BEL)) {
+                Loc l = ctx->getBelLocation(ctx->getBelByNameStr(iob->attrs.at(id_BEL).as_string()));
+                BelId lbel = ctx->getBelByLocation(Loc(l.x, l.y, l.z + 1));
+                if (lbel != BelId() && ctx->getBelType(lbel) == id_ILOGIC2)
+                    ci->attrs[id_BEL] = std::string(ctx->nameOfBel(lbel));
+            }
+        } else if (ci->type == id_OLOGIC2) {
+            CellInfo *iob = nullptr;
+            for (IdString pname : {ctx->id("OQ"), ctx->id("TQ")}) {
+                NetInfo *on = ci->getPort(pname);
+                if (!on)
+                    continue;
+                for (auto &usr : on->users)
+                    if (usr.cell->type == id_IOB && usr.cell->attrs.count(id_BEL)) {
+                        iob = usr.cell;
+                        break;
+                    }
+                if (iob)
+                    break;
+            }
+            if (iob) {
+                Loc l = ctx->getBelLocation(ctx->getBelByNameStr(iob->attrs.at(id_BEL).as_string()));
+                BelId obel = ctx->getBelByLocation(Loc(l.x, l.y, l.z + 2));
+                if (obel != BelId() && ctx->getBelType(obel) == id_OLOGIC2)
+                    ci->attrs[id_BEL] = std::string(ctx->nameOfBel(obel));
+            }
+        }
     }
 }
 

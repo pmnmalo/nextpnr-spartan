@@ -99,14 +99,25 @@ struct Spartan6Impl : HimbaechelAPI
         init_uarch_constids(arch);
         // xc6slx16csg324-3: the part's database, its package, its speed grade
         std::smatch m;
-        if (!std::regex_match(device, m, std::regex("(xc6slx[0-9]+)([a-z]+[0-9]+)(?:-([0-9]))?")))
+        if (!std::regex_match(device, m, std::regex("(xc6slx[0-9]+)([a-z]+[0-9]+)(?:-([0-9][a-zA-Z]?))?")))
             log_error("Unknown Spartan-6 device '%s' (e.g. xc6slx16csg324-3).\n", device.c_str());
         arch->load_chipdb(stringf("spartan6/chipdb-%s.bin", m[1].str().c_str()));
         std::string pkg = m[2].str();
         for (auto &c : pkg)
             c = toupper(c);
         arch->set_package(pkg);
-        arch->set_speed_grade("3");
+        std::string grade = "3";
+        if (m[3].matched) {
+            std::string req = m[3].str();
+            IdString req_id = arch->id(req);
+            for (const auto &sg : arch->chip_info->speed_grades) {
+                if (IdString(sg.name) == req_id) {
+                    grade = req;
+                    break;
+                }
+            }
+        }
+        arch->set_speed_grade(grade);
     }
 
     void init(Context *ctx) override
@@ -334,6 +345,180 @@ struct Spartan6Impl : HimbaechelAPI
 
     void preRoute() override
     {
+        // Split undriven $s6_gnd / $s6_vcc constant nets onto per-tile TIEOFF drivers
+        // so router2 routes constant pins alongside signal nets and avoids bounce-wire starvation.
+        dict<std::pair<int, int>, std::pair<BelId, CellInfo *>> tieoffs;
+        for (BelId b : ctx->getBels()) {
+            if (ctx->getBelType(b) != id_TIEOFF)
+                continue;
+            Loc l = ctx->getBelLocation(b);
+            tieoffs[{l.x, l.y}] = {b, ctx->getBoundBelCell(b)};
+        }
+
+        auto find_tieoff_tile = [&](WireId w, int &tx, int &ty) -> bool {
+            for (PipId p : ctx->getPipsUphill(w)) {
+                Loc l = ctx->getPipLocation(p);
+                if (tieoffs.count({l.x, l.y})) {
+                    tx = l.x;
+                    ty = l.y;
+                    return true;
+                }
+            }
+            int wx = 0, wy = 0;
+            tile_xy(ctx->chip_info, w.tile, wx, wy);
+            if (tieoffs.count({wx, wy})) {
+                tx = wx;
+                ty = wy;
+                return true;
+            }
+            for (PipId p : ctx->getPipsUphill(w)) {
+                WireId src = ctx->getPipSrcWire(p);
+                for (PipId p2 : ctx->getPipsUphill(src)) {
+                    Loc l = ctx->getPipLocation(p2);
+                    if (tieoffs.count({l.x, l.y})) {
+                        tx = l.x;
+                        ty = l.y;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+
+        dict<std::tuple<int, int, bool>, pool<WireId>> tie_reach_cache;
+        auto tie_reaches_local = [&](BelId tie_bel, IdString tie_pin, int tx, int ty, bool is_vcc, WireId target) -> bool {
+            auto ckey = std::make_tuple(tx, ty, is_vcc);
+            auto it = tie_reach_cache.find(ckey);
+            if (it == tie_reach_cache.end()) {
+                pool<WireId> &reach = tie_reach_cache[ckey];
+                WireId src = ctx->getBelPinWire(tie_bel, tie_pin);
+                if (src != WireId()) {
+                    std::vector<std::pair<WireId, int>> q;
+                    q.emplace_back(src, 0);
+                    reach.insert(src);
+                    for (size_t qi = 0; qi < q.size(); qi++) {
+                        auto [u, d] = q[qi];
+                        if (d >= 5)
+                            continue;
+                        for (PipId p : ctx->getPipsDownhill(u)) {
+                            Loc l = ctx->getPipLocation(p);
+                            if (l.x != tx || l.y != ty)
+                                continue;
+                            WireId dst = ctx->getPipDstWire(p);
+                            if (dst != WireId() && reach.insert(dst).second)
+                                q.emplace_back(dst, d + 1);
+                        }
+                    }
+                }
+                it = tie_reach_cache.find(ckey);
+            }
+            return it->second.count(target) != 0;
+        };
+
+        auto find_nearest_slice = [&](int cx, int cy) -> BelId {
+            BelId best;
+            int best_dist = std::numeric_limits<int>::max();
+            for (BelId b : ctx->getBels()) {
+                if (!ctx->getBelType(b).in(id_SLICEX, id_SLICEL, id_SLICEM) || ctx->getBoundBelCell(b))
+                    continue;
+                Loc l = ctx->getBelLocation(b);
+                int d = std::abs(l.x - cx) + std::abs(l.y - cy);
+                if (d < best_dist) {
+                    best_dist = d;
+                    best = b;
+                    if (d == 0)
+                        break;
+                }
+            }
+            return best;
+        };
+
+        IdString id_s6_gnd = ctx->id("$s6_gnd"), id_s6_vcc = ctx->id("$s6_vcc");
+        IdString id_hard0 = ctx->id("HARD0"), id_hard1 = ctx->id("HARD1");
+        IdString id_a = ctx->id("A"), id_silinx_pack = ctx->id("SILINX_PACK");
+        std::vector<IdString> empty_const_nets;
+        for (bool is_vcc : {false, true}) {
+            IdString cname = is_vcc ? id_s6_vcc : id_s6_gnd;
+            auto nit = ctx->nets.find(cname);
+            if (nit == ctx->nets.end())
+                continue;
+            NetInfo *ni = nit->second.get();
+            if (ni->driver.cell)
+                continue;
+
+            std::vector<std::pair<CellInfo *, IdString>> sinks;
+            for (auto &usr : ni->users)
+                sinks.emplace_back(usr.cell, usr.port);
+
+            dict<std::pair<int, int>, NetInfo *> local_nets;
+            dict<std::pair<int, int>, NetInfo *> lut_const_nets;
+            IdString tie_pin = is_vcc ? id_hard1 : id_hard0;
+            for (auto &[ucell, uport] : sinks) {
+                if (ucell->bel == BelId())
+                    continue;
+                WireId sw = ctx->getBelPinWire(ucell->bel, uport);
+                if (sw == WireId())
+                    continue;
+                int tx = 0, ty = 0;
+                bool has_tile = find_tieoff_tile(sw, tx, ty);
+                bool can_tie = has_tile && tie_reaches_local(tieoffs.at({tx, ty}).first, tie_pin, tx, ty, is_vcc, sw);
+
+                NetInfo *target_net = nullptr;
+                if (can_tie) {
+                    auto key = std::make_pair(tx, ty);
+                    NetInfo *&lni = local_nets[key];
+                    if (!lni) {
+                        IdString lname = ctx->id(stringf("%s_X%dY%d", is_vcc ? "$s6_vcc" : "$s6_gnd", tx, ty));
+                        auto lit = ctx->nets.find(lname);
+                        lni = lit != ctx->nets.end() ? lit->second.get() : ctx->createNet(lname);
+                        auto &entry = tieoffs.at(key);
+                        if (!entry.second) {
+                            entry.second = ctx->createCell(ctx->id(stringf("$s6_tieoff_X%dY%d", tx, ty)), id_TIEOFF);
+                            ctx->bindBel(entry.first, entry.second, STRENGTH_FIXED);
+                        }
+                        if (!entry.second->ports.count(tie_pin))
+                            entry.second->addOutput(tie_pin);
+                        if (entry.second->getPort(tie_pin) != lni) {
+                            if (entry.second->getPort(tie_pin))
+                                entry.second->disconnectPort(tie_pin);
+                            entry.second->connectPort(tie_pin, lni);
+                        }
+                    }
+                    target_net = lni;
+                } else {
+                    int cx = tx, cy = ty;
+                    if (!has_tile) {
+                        Loc bl = ctx->getBelLocation(ucell->bel);
+                        cx = bl.x;
+                        cy = bl.y;
+                    }
+                    auto key = std::make_pair(cx, cy);
+                    NetInfo *&lni = lut_const_nets[key];
+                    if (!lni) {
+                        BelId sb = find_nearest_slice(cx, cy);
+                        if (sb == BelId())
+                            log_error("No free SLICE available near X%dY%d for constant-%d LUT.\n", cx, cy, is_vcc ? 1 : 0);
+                        IdString lname = ctx->id(stringf("$s6_const%d_X%dY%d", is_vcc ? 1 : 0, cx, cy));
+                        auto lit = ctx->nets.find(lname);
+                        lni = lit != ctx->nets.end() ? lit->second.get() : ctx->createNet(lname);
+                        CellInfo *sc = ctx->createCell(ctx->id(stringf("$s6_const%d_lut_X%dY%d", is_vcc ? 1 : 0, cx, cy)), id_SLICEX);
+                        sc->attrs[id_silinx_pack] = std::string(is_vcc ? "o6:A=const:1" : "o6:A=const:0");
+                        sc->addOutput(id_a);
+                        sc->connectPort(id_a, lni);
+                        ctx->bindBel(sb, sc, STRENGTH_FIXED);
+                    }
+                    target_net = lni;
+                }
+                ucell->disconnectPort(uport);
+                ucell->connectPort(uport, target_net);
+            }
+            if (!ni->driver.cell && ni->users.entries() == 0)
+                empty_const_nets.push_back(cname);
+        }
+        for (IdString n : empty_const_nets)
+            ctx->nets.erase(n);
+        ctx->assignArchInfo();
+
         for (auto &n : ctx->nets) {
             NetInfo *ni = n.second.get();
             CellInfo *d = ni->driver.cell;

@@ -153,10 +153,39 @@ struct PhysBuilder
         }
         static const std::regex no_site("GND|VCC|PULLUP|PULLDOWN");
         static const std::map<std::string, std::pair<std::string, std::string>> own = {
-                {"IBUF", {"IOB", "iob"}},       {"IBUFG", {"IOB", "iob"}},           {"OBUF", {"IOB", "iob"}},
-                {"OBUFT", {"IOB", "iob"}},      {"IOBUF", {"IOB", "iob"}},           {"BUFG", {"BUFGMUX", "bufg"}},
-                {"BUFGMUX", {"BUFGMUX", "bufg"}}, {"RAMB8BWER", {"RAMB8BWER", "bram"}}, {"RAMB16BWER", {"RAMB16BWER", "bram"}},
-                {"DSP48A1", {"DSP48A1", "dsp"}}, {"BSCAN_SPARTAN6", {"BSCAN", "bscan"}}};
+                {"IBUF", {"IOB", "iob"}},           {"IBUFG", {"IOB", "iob"}},         {"OBUF", {"IOB", "iob"}},
+                {"OBUFT", {"IOB", "iob"}},          {"IOBUF", {"IOB", "iob"}},         {"BUFG", {"BUFGMUX", "bufg"}},
+                {"BUFGMUX", {"BUFGMUX", "bufg"}},   {"BUFGCE", {"BUFGMUX", "bufg"}},   {"RAMB8BWER", {"RAMB8BWER", "bram"}},
+                {"RAMB16BWER", {"RAMB16BWER", "bram"}}, {"DSP48A1", {"DSP48A1", "dsp"}}, {"BSCAN_SPARTAN6", {"BSCAN", "bscan"}},
+                {"DCM", {"DCM", "dcm"}},            {"DCM_SP", {"DCM", "dcm"}},        {"DCM_CLKGEN", {"DCM", "dcm"}},
+                {"PLL_BASE", {"PLL_ADV", "pll"}},   {"PLL_ADV", {"PLL_ADV", "pll"}},   {"BUFIO2", {"BUFIO2", "bufio2"}},
+                {"BUFIO2FB", {"BUFIO2FB", "bufio2fb"}}, {"IDDR2", {"ILOGIC2", "ilogic"}}, {"ODDR2", {"OLOGIC2", "ologic"}}};
+
+        // Pre-pair ODDR2s driving the O and T pins of the same IOB onto a single OLOGIC2 site.
+        dict<int, int> iob_o_oddr, iob_t_oddr, oddr_pair_t, oddr_t_iob;
+        for (int ci = 0; ci < int(nl.cells.size()); ci++) {
+            const NCell &c = cell(ci);
+            if (c.type != "ODDR2")
+                continue;
+            int qn = c.pin("Q", 0);
+            if (qn < 2)
+                continue;
+            for (auto &l : nl.nets.at(qn).loads) {
+                const NCell &lc = cell(l.cell);
+                if (lc.type == "OBUF" || lc.type == "OBUFT" || lc.type == "IOBUF") {
+                    if (l.pin == "I")
+                        iob_o_oddr[l.cell] = ci;
+                    else if (l.pin == "T") {
+                        iob_t_oddr[l.cell] = ci;
+                        oddr_t_iob[ci] = l.cell;
+                    }
+                }
+            }
+        }
+        for (auto &kv : iob_o_oddr)
+            if (iob_t_oddr.count(kv.first) && iob_t_oddr.at(kv.first) != kv.second)
+                oddr_pair_t[kv.second] = iob_t_oddr.at(kv.first);
+
         for (int ci = 0; ci < int(nl.cells.size()); ci++) {
             const NCell &c = cell(ci);
             if (role[ci] || std::regex_match(c.type, no_site))
@@ -167,11 +196,18 @@ struct PhysBuilder
                 continue;
             }
             int inst = int(out.insts.size());
-            role[ci] = Role{inst, o->second.second, -1, {}};
+            bool is_t_only = c.type == "ODDR2" && oddr_t_iob.count(ci);
+            role[ci] = Role{inst, is_t_only ? "ologic_t" : o->second.second, -1, {}};
             Inst i;
             i.kind = o->second.second;
             i.type = o->second.first;
             i.cell = ci;
+            i.t_only = is_t_only;
+            if (oddr_pair_t.count(ci)) {
+                int ct = oddr_pair_t.at(ci);
+                role[ct] = Role{inst, "ologic_t", -1, {}};
+                i.cell_t = ct;
+            }
             if (i.kind == "iob") {
                 int pad = c.type == "IOBUF" ? c.pin("IO", -1) : c.type.rfind("OBUF", 0) == 0 ? c.pin("O", -1) : c.pin("I", -1);
                 auto port = c.attrs.find("PORT");
@@ -322,7 +358,55 @@ struct PhysBuilder
             if (inst.kind == "iob")
                 return one(pin == "I" ? "O" : pin == "T" ? "T" : "");
             if (inst.kind == "bufg")
-                return one(pin == "I" ? "I0" : pin == "I0" || pin == "I1" || pin == "S" ? pin : "");
+                return one(pin == "I" ? "I0" : pin == "CE" ? "S" : pin == "I0" || pin == "I1" || pin == "S" ? pin : "");
+            if (inst.kind == "dcm") {
+                if (c.type == "DCM_CLKGEN") {
+                    if (pin == "PROGCLK")
+                        return one("PSCLK");
+                    if (pin == "PROGEN")
+                        return one("PSEN");
+                    if (pin == "PROGDATA")
+                        return one("PSINCDEC");
+                    if (pin == "FREEZEDCM")
+                        return one("FREEZEDFS");
+                }
+                return one(site_pin_of(pin));
+            }
+            if (inst.kind == "pll")
+                return one(pin == "CLKIN" ? "CLKIN1" : site_pin_of(pin));
+            if (inst.kind == "ilogic") {
+                if (is_const(n))
+                    return {};
+                if (pin == "D")
+                    return one("D");
+                if (pin == "C0")
+                    return one("CLK0");
+                if (pin == "C1")
+                    return one("CLK1");
+                if (pin == "CE")
+                    return one("CE0");
+                if (pin == "R" || pin == "S")
+                    return one("SR");
+                return {};
+            }
+            if (inst.kind == "ologic") {
+                bool is_t = r.r == "ologic_t";
+                if (pin == "D0")
+                    return one(is_t ? "T1" : "D1");
+                if (pin == "D1")
+                    return one(is_t ? "T2" : "D2");
+                if (is_const(n))
+                    return {};
+                if (pin == "C0")
+                    return one("CLK0");
+                if (pin == "C1")
+                    return one("CLK1");
+                if (pin == "CE")
+                    return one(is_t ? "TCE" : "OCE");
+                if (pin == "R" || pin == "S")
+                    return one("SR");
+                return {};
+            }
             return one(site_pin_of(pin));
         }
         if (internal(ci, pin, n))
@@ -404,8 +488,30 @@ struct PhysBuilder
             return pin == "O" && c.type != "OBUF" && c.type != "OBUFT" ? "I" : "";
         if (inst.kind == "bufg")
             return pin == "O" ? "O" : "";
-        if (inst.kind != "slice")
+        if (inst.kind != "slice") {
+            if (inst.kind == "dcm") {
+                if (c.type == "DCM_CLKGEN") {
+                    if (pin == "PROGDONE")
+                        return "PSDONE";
+                    if (pin == "CLKFXDV")
+                        return "CLKDV";
+                }
+                return site_pin_of(pin);
+            }
+            if (inst.kind == "ilogic") {
+                if (pin == "Q0")
+                    return "Q4";
+                if (pin == "Q1")
+                    return "Q3";
+                return "";
+            }
+            if (inst.kind == "ologic") {
+                if (pin == "Q")
+                    return r.r == "ologic_t" ? "TQ" : "OQ";
+                return "";
+            }
             return site_pin_of(pin);
+        }
         const Slice &s = packed.slices[inst.slice];
         std::string P(1, POS[std::max(r.p, 0)]);
         if (r.r == "mem")
@@ -511,7 +617,12 @@ struct PhysBuilder
                         sp = "SR";
                 } else if (kind == "iob")
                     sp = pin == "I" ? "O" : "";
-                else if (kind == "bram" || kind == "dsp" || kind == "bscan")
+                else if (kind == "ologic") {
+                    if (pin == "D0")
+                        sp = r.r == "ologic_t" ? "T1" : "D1";
+                    else if (pin == "D1")
+                        sp = r.r == "ologic_t" ? "T2" : "D2";
+                } else if (kind == "bram" || kind == "dsp" || kind == "bscan")
                     sp = site_pin_of(pin);
                 if (!sp.empty())
                     power(n, r.inst, sp);

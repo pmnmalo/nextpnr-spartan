@@ -40,7 +40,8 @@ namespace {
 // the site cells Silinx's own Map gives
 bool site_type(const std::string &t)
 {
-    static const std::regex re("SLICEX|SLICEL|SLICEM|IOB|BUFGMUX|RAMB16BWER|RAMB8BWER|DSP48A1|TIEOFF|DCM|PLL_ADV|BSCAN");
+    static const std::regex re(
+            "SLICEX|SLICEL|SLICEM|IOB|ILOGIC2|OLOGIC2|BUFGMUX|BUFIO2|BUFIO2FB|RAMB16BWER|RAMB8BWER|DSP48A1|TIEOFF|DCM|PLL_ADV|BSCAN");
     return std::regex_match(t, re);
 }
 
@@ -143,17 +144,136 @@ void pack_netlist(Context *ctx)
                         nc.attrs["PORT"] = port_of.at(p.second.net->name);
         nl.cells.push_back(nc);
     }
-    for (int ci = 0; ci < int(nl.cells.size()); ci++)
-        for (auto &p : nl.cells[ci].pins) {
-            if (p.second < 2)
-                continue;
-            NNet &n = nl.nets[p.second];
-            if (nl.cells[ci].is_output(p.first)) {
-                n.drv_cell = ci;
-                n.drv_pin = p.first;
-            } else
-                n.loads.push_back({ci, p.first});
+    auto rebuild_net_refs = [&]() {
+        for (size_t k = 2; k < nl.nets.size(); k++) {
+            nl.nets[k].drv_cell = -1;
+            nl.nets[k].drv_pin.clear();
+            nl.nets[k].loads.clear();
         }
+        for (int ci = 0; ci < int(nl.cells.size()); ci++) {
+            if (nl.cells[ci].type == "GND" || nl.cells[ci].type == "VCC")
+                continue;
+            for (auto &p : nl.cells[ci].pins) {
+                if (p.second < 2)
+                    continue;
+                NNet &n = nl.nets[p.second];
+                if (nl.cells[ci].is_output(p.first)) {
+                    n.drv_cell = ci;
+                    n.drv_pin = p.first;
+                } else
+                    n.loads.push_back({ci, p.first});
+            }
+        }
+    };
+    rebuild_net_refs();
+
+    // Absorb INVs driving IDDR2/ODDR2 C0/C1 pins (map onto IOI CLK0INV/CLK1INV)
+    pool<int> used_inv_nets;
+    for (int ci = 0; ci < int(nl.cells.size()); ci++) {
+        if (nl.cells[ci].type != "IDDR2" && nl.cells[ci].type != "ODDR2")
+            continue;
+        for (auto &p : nl.cells[ci].pins) {
+            if ((p.first != "C0" && p.first != "C1") || p.second < 2)
+                continue;
+            int dc = nl.nets[p.second].drv_cell;
+            if (dc >= 0 && nl.cells[dc].type == "INV" && nl.nets[p.second].drv_pin == "O") {
+                int inv_in = nl.cells[dc].pin("I", 0);
+                p.second = inv_in;
+                nl.cells[ci].attrs[p.first == "C0" ? "CLK0INV" : "CLK1INV"] = p.first == "C0" ? "CLK0_B" : "CLK1_B";
+            }
+        }
+    }
+    rebuild_net_refs();
+    for (int ci = 0; ci < int(nl.cells.size()); ci++) {
+        if (nl.cells[ci].type == "INV") {
+            int onet = nl.cells[ci].pin("O", 0);
+            if (onet >= 2 && nl.nets[onet].loads.empty()) {
+                nl.cells[ci].type = "GND";
+                nl.cells[ci].pins.clear();
+            }
+        }
+    }
+    rebuild_net_refs();
+
+    // Expand OBUFDS into P + N OBUF cells (with inverted N driver via ODDR2 clone or INV)
+    int orig_cells = int(nl.cells.size());
+    for (int ci = 0; ci < orig_cells; ci++) {
+        if (nl.cells[ci].type != "OBUFDS")
+            continue;
+        NCell ds = nl.cells[ci];
+        int net_i = ds.pin("I", 0);
+        int net_o = ds.pin("O", 0);
+        int net_ob = ds.pin("OB", 0);
+        auto port_for = [&](int n) -> std::string {
+            if (n >= 2 && nl.nets[n].ni && port_of.count(nl.nets[n].ni->name))
+                return port_of.at(nl.nets[n].ni->name);
+            return "";
+        };
+        std::string port_p = ds.attrs.count("PORT_P") ? ds.attrs.at("PORT_P") : port_for(net_o);
+        std::string port_n = ds.attrs.count("PORT_N") ? ds.attrs.at("PORT_N") : port_for(net_ob);
+
+        int neg_net = int(nl.nets.size());
+        nl.nets.emplace_back();
+        if (net_i >= 2 && nl.nets[net_i].drv_cell >= 0 && nl.cells[nl.nets[net_i].drv_cell].type == "ODDR2") {
+            NCell neg_oddr = nl.cells[nl.nets[net_i].drv_cell];
+            neg_oddr.name += "_obufds_n";
+            for (auto &p : neg_oddr.pins) {
+                if (p.first == "D0")
+                    p.first = "D1";
+                else if (p.first == "D1")
+                    p.first = "D0";
+                else if (p.first == "Q")
+                    p.second = neg_net;
+            }
+            if (neg_oddr.params.count("INIT")) {
+                int64_t v = neg_oddr.params["INIT"].as_int64();
+                neg_oddr.params["INIT"] = Property(v ? 0 : 1, 1);
+            } else
+                neg_oddr.params["INIT"] = Property(1, 1);
+            nl.cells.push_back(std::move(neg_oddr));
+        } else {
+            NCell inv;
+            inv.name = ds.name + "_inv_n";
+            inv.type = "INV";
+            inv.outputs.insert("O");
+            inv.pins.push_back({"I", net_i});
+            inv.pins.push_back({"O", neg_net});
+            nl.cells.push_back(std::move(inv));
+        }
+
+        NCell obuf_p;
+        obuf_p.name = ds.name;
+        obuf_p.type = "OBUF";
+        obuf_p.outputs.insert("O");
+        obuf_p.attrs = ds.attrs;
+        obuf_p.attrs.erase("LOC_N");
+        obuf_p.attrs.erase("PORT_P");
+        obuf_p.attrs.erase("PORT_N");
+        if (!port_p.empty())
+            obuf_p.attrs["PORT"] = port_p;
+        obuf_p.pins.push_back({"I", net_i});
+        obuf_p.pins.push_back({"O", net_o});
+        nl.cells[ci] = std::move(obuf_p);
+
+        NCell obuf_n;
+        obuf_n.name = ds.name + "_N";
+        obuf_n.type = "OBUF";
+        obuf_n.outputs.insert("O");
+        obuf_n.attrs = ds.attrs;
+        obuf_n.attrs.erase("LOC");
+        obuf_n.attrs.erase("PORT_P");
+        obuf_n.attrs.erase("PORT_N");
+        if (ds.attrs.count("LOC_N"))
+            obuf_n.attrs["LOC"] = ds.attrs.at("LOC_N");
+        obuf_n.attrs.erase("LOC_N");
+        obuf_n.attrs["DIFF_PAIR_N"] = "1";
+        if (!port_n.empty())
+            obuf_n.attrs["PORT"] = port_n;
+        obuf_n.pins.push_back({"I", neg_net});
+        obuf_n.pins.push_back({"O", net_ob});
+        nl.cells.push_back(std::move(obuf_n));
+    }
+    rebuild_net_refs();
 
     // ---- packed, and its sites' pins and arcs
     Packed packed = pack_slices(nl);
@@ -183,7 +303,10 @@ void pack_netlist(Context *ctx)
         std::string &a = pack_attr[i];
         auto put = [&](const std::string &k, const std::string &v) { a += (a.empty() ? "" : ";") + k + "=" + v; };
         if (inst.kind != "slice") {
-            put("cell", name_of(inst.cell));
+            if (inst.cell >= 0)
+                put(inst.t_only ? "cell_t" : "cell", name_of(inst.cell));
+            if (inst.cell_t >= 0)
+                put("cell_t", name_of(inst.cell_t));
             continue;
         }
         const Slice &s = packed.slices[inst.slice];
@@ -217,13 +340,23 @@ void pack_netlist(Context *ctx)
             put("f8", mux(s.f8));
     }
 
-    // ---- the netlist's cells replaced by the site cells (an I/O buffer's attributes kept, its LOC and I/O standard; a
-    // BSCAN's, its BEL: the site of its JTAG chain, which the chain needs, pmnmalo/Silinx#3766)
+    // ---- the netlist's cells replaced by the site cells
     dict<IdString, dict<IdString, Property>> kept_attrs;
-    for (int i = 0; i < int(phys.insts.size()); i++)
-        if (phys.insts[i].kind == "iob" || phys.insts[i].kind == "bscan")
-            for (auto &at : model.at(phys.insts[i].cell)->attrs)
-                kept_attrs[ctx->id(phys.insts[i].name)][at.first] = at.second;
+    for (int i = 0; i < int(phys.insts.size()); i++) {
+        const Inst &inst = phys.insts[i];
+        if (inst.kind != "iob" && inst.kind != "bscan" && inst.kind != "ilogic" && inst.kind != "ologic" &&
+            inst.kind != "dcm" && inst.kind != "pll" && inst.kind != "bufio2" && inst.kind != "bufio2fb")
+            continue;
+        if (inst.cell >= 0) {
+            for (auto &at : nl.cells.at(inst.cell).attrs)
+                kept_attrs[ctx->id(inst.name)][ctx->id(at.first)] = at.second;
+        }
+        if (inst.cell_t >= 0) {
+            for (auto &at : nl.cells.at(inst.cell_t).attrs)
+                if (!kept_attrs[ctx->id(inst.name)].count(ctx->id(at.first)))
+                    kept_attrs[ctx->id(inst.name)][ctx->id(at.first)] = at.second;
+        }
+    }
     std::vector<IdString> dead;
     for (auto &cell : ctx->cells) {
         for (auto &p : cell.second->ports)
@@ -256,7 +389,11 @@ void pack_netlist(Context *ctx)
         c->connectPort(id, net);
     };
     for (auto &n : phys.nets) {
-        NetInfo *ni = n.net >= 0 ? nl.nets[n.net].ni : ctx->createNet(ctx->id(n.power ? "$s6_vcc" : "$s6_gnd"));
+        NetInfo *ni = (n.net >= 0 && nl.nets[n.net].ni)
+                              ? nl.nets[n.net].ni
+                              : n.power >= 0
+                                      ? ctx->createNet(ctx->id(n.power ? "$s6_vcc" : "$s6_gnd"))
+                                      : ctx->createNet(ctx->id("$s6_synth_" + std::to_string(n.net)));
         if (n.has_driver)
             port(n.driver.inst, n.driver.pin, PORT_OUT, ni);
         for (auto &l : n.loads)
