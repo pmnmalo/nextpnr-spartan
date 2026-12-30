@@ -1,0 +1,9 @@
+# The DCMs' pads on the XC3S100E (CP132): test netlist, then a line its log must have, or "BEL <cell> <BEL>": where the
+# cell is placed (build-and-test.sh). Its general routing's wires that turn at the die's edge have the edge tile's name
+# (TBTERM_N6BEG4): with 1.7.0 the pad B8 was taken as on a dedicated path to X12Y2's CLKIN (pmnmalo/Silinx#11224).
+# dcm_pad_off: a DCM_SP's CLKIN from the pad B8, on no dedicated path to its site: the warning, with the pads that are.
+dcm_pad_off.json Warning: DCM d1: its CLKIN comes from the pad B8 through general routing: only B9, A9, A10, C9 reach its CLKIN on a dedicated path.
+# dcm2_pads: two DCM_SPs, from the pads B8 and A10: the site A10 has a dedicated path to is its DCM's, not B8's.
+dcm2_pads.json BEL d2 X12Y2/S2_DCM
+dcm2_pads.json BEL d1 X12Y26/S2_DCM
+dcm2_pads.json Warning: DCM d1: its CLKIN comes from the pad B8 through general routing: only M6, N6, P6, P7 reach its CLKIN on a dedicated path.

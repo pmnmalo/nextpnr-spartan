@@ -827,7 +827,9 @@ struct Spartan3EImpl : HimbaechelAPI
     // wires, none of the general routing: Silinx's bufgReach in fpga/route.js), the router then taking that path.
     static bool general_wire(const std::string &w)
     {
-        static const std::regex re("^([NSEW](2|6)(BEG|MID|END|[A-D])[0-9]|L[HV][0-9]).*");
+        // (a hex line that turns at the top or bottom edge has the edge tile's name in the chip databases since 1.7.0,
+        // TBTERM_N6BEG4: from a pad it is no dedicated path to a DCM's CLKIN / CLKFB, pmnmalo/Silinx#11224)
+        static const std::regex re("^(TBTERM_)?([NSEW](2|6)(BEG|MID|END|[A-D])[0-9]|L[HV][0-9]).*");
         return std::regex_match(w, re);
     }
 
